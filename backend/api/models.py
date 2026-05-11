@@ -8,6 +8,7 @@ class Usuario(AbstractUser):
         PROFESOR = 'profesor', 'Profesor'
 
     rol = models.CharField(max_length=20, choices=Rol.choices, default=Rol.PROFESOR)
+    fecha_ingreso = models.DateField(null=True, blank=True)
 
     class Meta:
         verbose_name = 'Usuario'

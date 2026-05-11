@@ -36,6 +36,20 @@ export function DashboardPage() {
       icon: '⚙️',
       color: 'bg-gray-500',
     },
+    {
+      title: 'Atletas',
+      desc: 'Ver atletas registrados',
+      link: '/atletas',
+      icon: '🏊‍♂️',
+      color: 'bg-blue-400',
+    },
+    {
+      title: 'Agregar Profesor',
+      desc: 'Crear nuevo usuario profesor',
+      link: '/agregar-profesor',
+      icon: '👨‍🏫',
+      color: 'bg-purple-500',
+    },
   ];
 
   return (
@@ -49,12 +63,7 @@ export function DashboardPage() {
 
       <main className="p-4">
         <div className="mb-6">
-          <p className="text-slate-600">
-            Hola, <span className="font-semibold">{user?.nombre} {user?.apellido}</span>
-            <span className="ml-2 px-2 py-1 bg-blue-100 text-blue-700 text-xs rounded">
-              {user?.rol === 'admin' ? 'Administrador' : 'Profesor'}
-            </span>
-          </p>
+          <h2 className="text-2xl font-bold text-slate-800">Bienvenido Admin</h2>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

@@ -51,4 +51,11 @@ export interface PagoNovato {
 export interface LoginResponse {
   access: string;
   refresh: string;
+  user: {
+    id: number;
+    email: string;
+    nombre: string;
+    apellido: string;
+    rol: 'admin' | 'profesor';
+  };
 }

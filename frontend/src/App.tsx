@@ -9,6 +9,8 @@ import { DeportistaDetailPage } from './pages/DeportistaDetailPage';
 import { TiemposPage } from './pages/TiemposPage';
 import { PagosPage } from './pages/PagosPage';
 import { ConfigPage } from './pages/ConfigPage';
+import { UsuariosPage } from './pages/UsuariosPage';
+import { AgregarProfesorPage } from './pages/AgregarProfesorPage';
 
 const queryClient = new QueryClient();
 
@@ -37,6 +39,8 @@ function AppRoutes() {
               <Route path="/tiempos" element={<TiemposPage />} />
               <Route path="/pagos" element={<PagosPage />} />
               <Route path="/config" element={<ConfigPage />} />
+              <Route path="/usuarios" element={<UsuariosPage />} />
+              <Route path="/agregar-profesor" element={<AgregarProfesorPage />} />
             </Routes>
           </ProtectedRoute>
         }

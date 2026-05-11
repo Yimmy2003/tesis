@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { deportivoService } from '../services/api';
+import { useAuth } from '../hooks/useAuth';
 
 const categorias = ['6', '7', '8', '9', '10', '11', '12', '13-14', '15-17', '18-24', '25+', 'novato'];
 
@@ -10,6 +11,8 @@ export function DeportistasPage() {
   const [search, setSearch] = useState('');
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { user } = useAuth();
+  const isAdmin = user?.rol === 'admin';
 
   const { data: deportistas, isLoading } = useQuery({
     queryKey: ['deportistas', categoria],
@@ -39,9 +42,11 @@ export function DeportistasPage() {
     <div className="min-h-screen bg-slate-100">
       <header className="bg-blue-600 text-white p-4 flex justify-between items-center">
         <Link to="/" className="text-xl font-bold">← AquaTrack</Link>
-        <Link to="/deportistas/nuevo" className="bg-white text-blue-600 px-3 py-1 rounded text-sm">
-          + Nuevo
-        </Link>
+        {isAdmin && (
+          <Link to="/deportistas/nuevo" className="bg-white text-blue-600 px-3 py-1 rounded text-sm">
+            + Nuevo
+          </Link>
+        )}
       </header>
 
       <main className="p-4 space-y-4">

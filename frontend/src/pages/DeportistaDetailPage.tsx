@@ -2,12 +2,16 @@ import { useState } from 'react';
 import { Link, useParams, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { deportivoService } from '../services/api';
+import { useAuth } from '../hooks/useAuth';
 
 export function DeportistaDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [showConfirm, setShowConfirm] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const { user } = useAuth();
+  const isAdmin = user?.rol === 'admin';
 
   const { data: deportita } = useQuery({
     queryKey: ['deportista', id],

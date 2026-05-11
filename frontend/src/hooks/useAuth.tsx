@@ -28,13 +28,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const { data } = await authService.login(email, password);
     localStorage.setItem('token', data.access);
     
-    const payload = JSON.parse(atob(data.access.split('.')[1]));
     const userData: Usuario = {
-      id: payload.user_id,
-      email: payload.email,
-      nombre: payload.nombre,
-      apellido: payload.apellido,
-      rol: payload.rol,
+      id: data.user.id,
+      email: data.user.email,
+      nombre: data.user.nombre,
+      apellido: data.user.apellido,
+      rol: data.user.rol,
     };
     localStorage.setItem('user', JSON.stringify(userData));
     setUser(userData);

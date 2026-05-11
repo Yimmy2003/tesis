@@ -8,7 +8,7 @@ class UsuarioSerializer(serializers.ModelSerializer):
     
     class Meta:
         model = Usuario
-        fields = ['id', 'email', 'first_name', 'last_name', 'rol']
+        fields = ['id', 'email', 'first_name', 'last_name', 'rol', 'fecha_ingreso']
         extra_kwargs = {'password': {'write_only': True}}
 
     def create(self, validated_data):
@@ -23,7 +23,7 @@ class UsuarioCreateSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Usuario
-        fields = ['id', 'email', 'password', 'first_name', 'last_name', 'rol']
+        fields = ['id', 'email', 'password', 'first_name', 'last_name', 'rol', 'fecha_ingreso']
 
     def create(self, validated_data):
         user = Usuario(**validated_data)
