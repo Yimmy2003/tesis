@@ -2,15 +2,22 @@ from rest_framework import viewsets, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
+from rest_framework.pagination import PageNumberPagination
 from django.utils import timezone
 
-from .models import Usuario, Deportista, Tiempo, ConfigPago
+from .models import Usuario, Deportista, Tiempo, ConfigPago, PagoHistorial
 from .serializers import (
     UsuarioSerializer, UsuarioCreateSerializer,
     DeportistaSerializer, DeportistaCreateSerializer,
     TiempoSerializer, TiempoCreateSerializer,
-    ConfigPagoSerializer
+    ConfigPagoSerializer, PagoHistorialSerializer, PagoHistorialCreateSerializer
 )
+
+
+class DeportistaPagination(PageNumberPagination):
+    page_size = 20
+    page_size_query_param = 'page_size'
+    max_page_size = 100
 
 
 class IsAdminUser:
@@ -24,7 +31,7 @@ class IsProfesorOrAdmin(IsAuthenticated):
 
 
 class UsuarioViewSet(viewsets.ModelViewSet):
-    queryset = Usuario.objects.all()
+    queryset = Usuario.objects.filter(rol='profesor')
     permission_classes = [IsAuthenticated]
 
     def get_serializer_class(self):
@@ -49,6 +56,7 @@ class UsuarioViewSet(viewsets.ModelViewSet):
 class DeportistaViewSet(viewsets.ModelViewSet):
     queryset = Deportista.objects.all()
     permission_classes = [IsAuthenticated]
+    pagination_class = DeportistaPagination
 
     def get_serializer_class(self):
         if self.action == 'create':
@@ -56,12 +64,16 @@ class DeportistaViewSet(viewsets.ModelViewSet):
         return DeportistaSerializer
 
     def get_permissions(self):
-        if self.action == 'destroy':
-            return [IsAdminUser()]
         return [IsAuthenticated()]
 
     def get_queryset(self):
         queryset = Deportista.objects.all()
+        
+        activo = self.request.query_params.get('activo')
+        if activo == 'true':
+            queryset = queryset.filter(activo=True)
+        elif activo == 'false':
+            queryset = queryset.filter(activo=False)
         
         categoria = self.request.query_params.get('categoria')
         if categoria:
@@ -74,6 +86,15 @@ class DeportistaViewSet(viewsets.ModelViewSet):
             queryset = queryset.filter(es_novato=False)
         
         return queryset
+
+    @action(detail=True, methods=['patch'])
+    def toggle_activo(self, request, pk=None):
+        deportista = self.get_object()
+        nuevo_estado = not deportista.activo
+        Deportista.objects.filter(pk=pk).update(activo=nuevo_estado)
+        deportista.refresh_from_db()
+        serializer = self.get_serializer(deportista)
+        return Response(serializer.data)
 
     @action(detail=True, methods=['patch'])
     def novato(self, request, pk=None):
@@ -138,6 +159,15 @@ class DeportistaViewSet(viewsets.ModelViewSet):
             estado_pago=True,
             ultimo_pago_fecha=timezone.now(),
             ultimo_pago_monto=request.data.get('monto', 0)
+        )
+        PagoHistorial.objects.create(
+            Deportista_id=pk,
+            monto=request.data.get('monto', 0),
+            metodo_pago=request.data.get('metodo_pago', 'efectivo'),
+            usuario=request.user,
+            notas=request.data.get('notas', ''),
+            numero_comprobante=request.data.get('numero_comprobante', ''),
+            comprobante_imagen=request.data.get('comprobante_imagen')
         )
         return Response({'success': True})
 
@@ -209,4 +239,31 @@ class ConfigPagoViewSet(viewsets.ModelViewSet):
             return Response(serializer.data)
         
         serializer = ConfigPagoSerializer(config)
+        return Response(serializer.data)
+
+
+class PagoHistorialViewSet(viewsets.ModelViewSet):
+    queryset = PagoHistorial.objects.all()
+    permission_classes = [IsAuthenticated]
+
+    def get_serializer_class(self):
+        if self.action == 'create':
+            return PagoHistorialCreateSerializer
+        return PagoHistorialSerializer
+
+    def get_permissions(self):
+        if self.action in ['destroy']:
+            return [IsAdminUser()]
+        return [IsAuthenticated()]
+
+    def perform_create(self, serializer):
+        serializer.save(usuario=self.request.user)
+
+    @action(detail=False, methods=['get'])
+    def por_deportista(self, request):
+        deportista_id = request.query_params.get('deportista_id')
+        if not deportista_id:
+            return Response({'error': 'deportista_id requerido'}, status=status.HTTP_400_BAD_REQUEST)
+        pagos = PagoHistorial.objects.filter(Deportista_id=deportista_id).order_by('-fecha_pago')
+        serializer = PagoHistorialSerializer(pagos, many=True)
         return Response(serializer.data)

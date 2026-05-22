@@ -31,8 +31,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const userData: Usuario = {
       id: data.user.id,
       email: data.user.email,
-      nombre: data.user.nombre,
-      apellido: data.user.apellido,
+      first_name: data.user.nombre,
+      last_name: data.user.apellido,
       rol: data.user.rol,
     };
     localStorage.setItem('user', JSON.stringify(userData));

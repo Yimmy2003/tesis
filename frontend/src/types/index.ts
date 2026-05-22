@@ -1,9 +1,12 @@
 export interface Usuario {
   id: number;
   email: string;
-  nombre: string;
-  apellido: string;
+  first_name?: string;
+  last_name?: string;
+  nombre?: string;
+  apellido?: string;
   rol: 'admin' | 'profesor';
+  fecha_ingreso?: string;
 }
 
 export interface Deportista {
@@ -19,6 +22,7 @@ export interface Deportista {
   ultimo_pago_monto: number | null;
   categoria: string;
   tiempo_en_novato: string | null;
+  activo: boolean;
 }
 
 export interface Tiempo {
@@ -58,4 +62,18 @@ export interface LoginResponse {
     apellido: string;
     rol: 'admin' | 'profesor';
   };
+}
+
+export interface PagoHistorial {
+  id: number;
+  Deportista: number;
+  nombre_deportista: string;
+  monto: number;
+  fecha_pago: string;
+  metodo_pago: 'efectivo' | 'transferencia';
+  usuario: number;
+  nombre_usuario: string;
+  notas: string;
+  numero_comprobante: string;
+  comprobante_imagen: string | null;
 }

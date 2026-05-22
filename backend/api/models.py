@@ -25,6 +25,7 @@ class Deportista(models.Model):
     estado_pago = models.BooleanField(default=False)
     ultimo_pago_fecha = models.DateTimeField(null=True, blank=True)
     ultimo_pago_monto = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    activo = models.BooleanField(default=True)
 
     def get_edad(self):
         from datetime import date
@@ -84,3 +85,37 @@ class Tiempo(models.Model):
 
 class ConfigPago(models.Model):
     monto_mensual = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+
+
+class Categoria(models.Model):
+    nombre = models.CharField(max_length=20, unique=True)
+    edad_min = models.IntegerField()
+    edad_max = models.IntegerField(null=True, blank=True)
+    descripcion = models.CharField(max_length=100, blank=True)
+
+    class Meta:
+        ordering = ['edad_min']
+
+    def __str__(self):
+        return self.nombre
+
+
+class PagoHistorial(models.Model):
+    class MetodoPago(models.TextChoices):
+        EFECTIVO = 'efectivo', 'Efectivo'
+        TRANSFERENCIA = 'transferencia', 'Transferencia'
+
+    Deportista = models.ForeignKey(Deportista, on_delete=models.CASCADE, related_name='pagos')
+    monto = models.DecimalField(max_digits=10, decimal_places=2)
+    fecha_pago = models.DateTimeField(auto_now_add=True)
+    metodo_pago = models.CharField(max_length=20, choices=MetodoPago.choices, default=MetodoPago.EFECTIVO)
+    usuario = models.ForeignKey(Usuario, on_delete=models.SET_NULL, null=True)
+    notas = models.TextField(blank=True)
+    numero_comprobante = models.CharField(max_length=100, blank=True)
+    comprobante_imagen = models.ImageField(upload_to='comprobantes/', blank=True, null=True)
+
+    class Meta:
+        ordering = ['-fecha_pago']
+
+    def __str__(self):
+        return f"{self.Deportista} - ${self.monto} ({self.fecha_pago.strftime('%Y-%m-%d')})"
