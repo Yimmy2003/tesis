@@ -123,7 +123,7 @@ class TiempoSerializer(serializers.ModelSerializer):
     class Meta:
         model = Tiempo
         fields = [
-            'id', 'deportista', 'nombre_deportista', 'estilo', 
+            'id', 'Deportista', 'nombre_deportista', 'estilo',
             'tiempo_segundos', 'fecha_registro', 'usuario', 'nombre_usuario'
         ]
 
@@ -137,7 +137,7 @@ class TiempoSerializer(serializers.ModelSerializer):
 class TiempoCreateSerializer(serializers.ModelSerializer):
     class Meta:
         model = Tiempo
-        fields = ['deportista', 'estilo', 'tiempo_segundos']
+        fields = ['Deportista', 'estilo', 'tiempo_segundos']
 
     def validate_tiempo_segundos(self, value):
         if value <= 0:

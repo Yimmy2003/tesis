@@ -9,12 +9,22 @@ from rest_framework.permissions import AllowAny
 
 from .models import Usuario
 
+try:
+    from django_ratelimit.decorators import ratelimit
+    from django_ratelimit import ALL
+    def rate_limit(view):
+        return ratelimit(key='ip', rate='10/m', method=ALL, block=True)(view)
+except ImportError:
+    def rate_limit(view):
+        return view
+
 
 class LoginSerializer(serializers.Serializer):
     email = serializers.EmailField()
     password = serializers.CharField(write_only=True)
 
 
+@rate_limit
 @api_view(['POST'])
 @permission_classes([AllowAny])
 def login_view(request):

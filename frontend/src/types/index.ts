@@ -52,6 +52,26 @@ export interface PagoNovato {
   monto_actual: number;
 }
 
+export interface PagoNovatoResponse {
+  id: number;
+  nombre: string;
+  apellido: string;
+  es_novato: boolean;
+  estado_pago: boolean;
+  ultimo_pago_fecha: string | null;
+  ultimo_pago_monto: number | null;
+}
+
+export interface PagoModalState {
+  show: boolean;
+  id: number;
+  nombre: string;
+  monto: number;
+  metodo: 'efectivo' | 'transferencia';
+  numeroComprobante: string;
+  comprobanteImagen: File | null;
+}
+
 export interface LoginResponse {
   access: string;
   refresh: string;

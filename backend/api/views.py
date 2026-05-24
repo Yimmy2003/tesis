@@ -1,7 +1,7 @@
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import IsAuthenticated, BasePermission
 from rest_framework.pagination import PageNumberPagination
 from django.utils import timezone
 
@@ -20,7 +20,7 @@ class DeportistaPagination(PageNumberPagination):
     max_page_size = 100
 
 
-class IsAdminUser:
+class IsAdminUser(BasePermission):
     def has_permission(self, request, view):
         return request.user.is_authenticated and request.user.rol == 'admin'
 
@@ -228,12 +228,42 @@ class ConfigPagoViewSet(viewsets.ModelViewSet):
             return [IsAdminUser()]
         return [IsAuthenticated()]
 
-    @action(detail=False, methods=['get', 'patch'])
+    def get_object(self):
+        obj, _ = ConfigPago.objects.get_or_create(id=1)
+        return obj
+
+    def list(self, request):
+        config = self.get_object()
+        serializer = self.get_serializer(config)
+        return Response(serializer.data)
+
+    def create(self, request):
+        config = self.get_object()
+        serializer = self.get_serializer(config, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(serializer.data)
+
+    def update(self, request, pk=None):
+        config = self.get_object()
+        serializer = self.get_serializer(config, data=request.data)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(serializer.data)
+
+    def partial_update(self, request, pk=None):
+        config = self.get_object()
+        serializer = self.get_serializer(config, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(serializer.data)
+
+    @action(detail=False, methods=['get', 'patch', 'put'])
     def config(self, request):
         config, _ = ConfigPago.objects.get_or_create(id=1)
         
-        if request.method == 'PATCH':
-            serializer = ConfigPagoSerializer(config, data=request.data, partial=True)
+        if request.method in ['PATCH', 'PUT']:
+            serializer = ConfigPagoSerializer(config, data=request.data, partial=request.method == 'PATCH')
             serializer.is_valid(raise_exception=True)
             serializer.save()
             return Response(serializer.data)

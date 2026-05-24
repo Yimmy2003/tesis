@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AuthProvider, useAuth } from './hooks/useAuth';
 import { ToastProvider } from './hooks/useToast';
 import { Layout } from './components/Layout';
+import { AdminRoute } from './components/AdminRoute';
 import { LoginPage } from './pages/LoginPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { DeportistasPage } from './pages/DeportistasPage';
@@ -12,7 +13,6 @@ import { TiemposPage } from './pages/TiemposPage';
 import { PagosPage } from './pages/PagosPage';
 import { ConfigPage } from './pages/ConfigPage';
 import { UsuariosPage } from './pages/UsuariosPage';
-import { AgregarProfesorPage } from './pages/AgregarProfesorPage';
 
 const queryClient = new QueryClient();
 
@@ -40,10 +40,10 @@ function AppRoutes() {
                 <Route path="/deportistas/nuevo" element={<DeportistaFormPage />} />
                 <Route path="/deportistas/:id" element={<DeportistaDetailPage />} />
                 <Route path="/tiempos" element={<TiemposPage />} />
-                <Route path="/pagos" element={<PagosPage />} />
-                <Route path="/config" element={<ConfigPage />} />
+                <Route path="/pagos" element={<AdminRoute><PagosPage /></AdminRoute>} />
+                <Route path="/config" element={<AdminRoute><ConfigPage /></AdminRoute>} />
                 <Route path="/usuarios" element={<UsuariosPage />} />
-                <Route path="/agregar-profesor" element={<AgregarProfesorPage />} />
+                <Route path="/agregar-profesor" element={<AdminRoute><UsuariosPage /></AdminRoute>} />
               </Routes>
             </Layout>
           </ProtectedRoute>

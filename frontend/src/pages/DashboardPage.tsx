@@ -1,54 +1,63 @@
 import { Link } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
+import { Icon, type IconName } from '../components/ui/Icon';
+
+interface CardItem {
+  title: string;
+  desc: string;
+  link: string;
+  icon: IconName;
+  color: string;
+}
 
 export function DashboardPage() {
   const { user } = useAuth();
   const isAdmin = user?.rol === 'admin';
 
-  const cards = [
+  const cards: CardItem[] = [
     {
       title: 'Deportistas',
       desc: 'Ver y gestionar deportistas',
       link: '/deportistas',
-      icon: '🏊',
+      icon: 'swimmer',
       color: 'bg-blue-500',
     },
     {
       title: 'Registrar Tiempos',
       desc: 'Registrar tiempos de entrenamiento',
       link: '/tiempos',
-      icon: '⏱️',
+      icon: 'timer',
       color: 'bg-green-500',
     },
   ];
 
-  const adminCards = [
+  const adminCards: CardItem[] = [
     {
       title: 'Usuarios',
       desc: 'Gestionar usuarios del sistema',
       link: '/usuarios',
-      icon: '👨‍🏫',
+      icon: 'users',
       color: 'bg-purple-500',
     },
     {
       title: 'Pagos',
       desc: 'Administrar pagos de deportistas',
       link: '/pagos',
-      icon: '💰',
+      icon: 'payment',
       color: 'bg-yellow-500',
     },
     {
       title: 'Configuración',
       desc: 'Configurar monto mensual',
       link: '/config',
-      icon: '⚙️',
+      icon: 'settings',
       color: 'bg-gray-500',
     },
     {
       title: 'Agregar Profesor',
       desc: 'Crear nuevo usuario profesor',
       link: '/agregar-profesor',
-      icon: '➕',
+      icon: 'add-user',
       color: 'bg-indigo-500',
     },
   ];
@@ -88,7 +97,9 @@ export function DashboardPage() {
                 to={card.link}
                 className="p-6 bg-white rounded-lg shadow-sm border border-slate-200 hover:shadow-md hover:border-blue-300 transition-all"
               >
-                <div className="text-3xl mb-2">{card.icon}</div>
+            <div className={`inline-flex p-2 rounded-lg ${card.color} bg-opacity-10 mb-3`}>
+              <Icon name={card.icon} className={`w-6 h-6 ${card.color.replace('bg-', 'text-')}`} />
+            </div>
                 <h3 className="text-lg font-semibold text-slate-800">{card.title}</h3>
                 <p className="text-slate-500 text-sm">{card.desc}</p>
               </Link>

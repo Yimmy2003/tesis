@@ -1,22 +1,23 @@
 import { type ReactNode, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
+import { Icon, type IconName } from './ui/Icon';
 
 interface NavItem {
   label: string;
   path: string;
-  icon: string;
+  icon: IconName;
   adminOnly?: boolean;
 }
 
 const navItems: NavItem[] = [
-  { label: 'Dashboard', path: '/', icon: '📊' },
-  { label: 'Deportistas', path: '/deportistas', icon: '🏊' },
-  { label: 'Registrar Tiempos', path: '/tiempos', icon: '⏱️' },
-  { label: 'Pagos', path: '/pagos', icon: '💰', adminOnly: true },
-  { label: 'Usuarios', path: '/usuarios', icon: '👨‍🏫' },
-  { label: 'Agregar Profesor', path: '/agregar-profesor', icon: '➕', adminOnly: true },
-  { label: 'Configuración', path: '/config', icon: '⚙️', adminOnly: true },
+  { label: 'Dashboard', path: '/', icon: 'dashboard' },
+  { label: 'Deportistas', path: '/deportistas', icon: 'swimmer' },
+  { label: 'Registrar Tiempos', path: '/tiempos', icon: 'timer' },
+  { label: 'Pagos', path: '/pagos', icon: 'payment', adminOnly: true },
+  { label: 'Usuarios', path: '/usuarios', icon: 'users' },
+  { label: 'Agregar Profesor', path: '/agregar-profesor', icon: 'add-user', adminOnly: true },
+  { label: 'Configuración', path: '/config', icon: 'settings', adminOnly: true },
 ];
 
 export function Layout({ children }: { children: ReactNode }) {
@@ -37,7 +38,9 @@ export function Layout({ children }: { children: ReactNode }) {
           <h1 className="text-xl font-bold">AquaTrack</h1>
           <p className="text-xs text-slate-400 mt-1 capitalize">{user?.rol}</p>
         </div>
-        <button onClick={() => setMenuOpen(false)} className="text-white text-2xl leading-none md:hidden">×</button>
+        <button onClick={() => setMenuOpen(false)} className="text-white p-1 rounded hover:bg-slate-700 md:hidden">
+          <Icon name="close" className="w-5 h-5" />
+        </button>
       </div>
       <nav className="flex-1 p-2 space-y-1 overflow-y-auto">
         {visibleItems.map((item) => {
@@ -51,7 +54,7 @@ export function Layout({ children }: { children: ReactNode }) {
                 isActive ? 'bg-blue-600 text-white' : 'text-slate-300 hover:bg-slate-700 hover:text-white'
               }`}
             >
-              <span className="text-lg">{item.icon}</span>
+              <Icon name={item.icon} className="w-5 h-5 shrink-0" />
               {item.label}
             </Link>
           );
@@ -59,7 +62,10 @@ export function Layout({ children }: { children: ReactNode }) {
       </nav>
       <div className="p-4 border-t border-slate-700">
         <div className="text-sm text-slate-300 mb-2 truncate">{user?.first_name} {user?.last_name}</div>
-        <button onClick={logout} className="w-full text-left text-sm text-slate-400 hover:text-white transition-colors">Cerrar Sesión</button>
+        <button onClick={logout} className="w-full text-left text-sm text-slate-400 hover:text-white transition-colors flex items-center gap-2">
+          <Icon name="logout" className="w-4 h-4" />
+          Cerrar Sesión
+        </button>
       </div>
     </>
   );
@@ -67,7 +73,9 @@ export function Layout({ children }: { children: ReactNode }) {
   return (
     <div className="min-h-screen bg-slate-100 flex flex-col">
       <div className="flex items-center justify-between bg-slate-800 text-white px-4 py-3 md:hidden shrink-0">
-        <button onClick={() => setMenuOpen(!menuOpen)} className="text-2xl leading-none p-1">☰</button>
+        <button onClick={() => setMenuOpen(!menuOpen)} className="p-1 rounded hover:bg-slate-700" aria-label="Menú">
+          <Icon name="menu" className="w-6 h-6" />
+        </button>
         <h1 className="text-lg font-bold">AquaTrack</h1>
         <span className="text-xs text-slate-400 capitalize">{user?.rol}</span>
       </div>

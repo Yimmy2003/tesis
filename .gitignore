@@ -8,3 +8,9 @@ __pycache__/
 .env.local
 .DS_Store
 *.log
+
+# Python virtual environment
+venv/
+
+# Django media uploads
+media/
