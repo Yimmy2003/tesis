@@ -13,6 +13,13 @@ import { TiemposPage } from './pages/TiemposPage';
 import { PagosPage } from './pages/PagosPage';
 import { ConfigPage } from './pages/ConfigPage';
 import { UsuariosPage } from './pages/UsuariosPage';
+import { AgregarProfesorPage } from './pages/AgregarProfesorPage';
+import { ClubesPage } from './pages/ClubesPage';
+import { ClubFormPage } from './pages/ClubFormPage';
+import { DeportistaEditPage } from './pages/DeportistaEditPage';
+import { AsistenciaPage } from './pages/AsistenciaPage';
+import { HistorialAsistenciaPage } from './pages/HistorialAsistenciaPage';
+import { CartasPage } from './pages/CartasPage';
 
 const queryClient = new QueryClient();
 
@@ -39,11 +46,18 @@ function AppRoutes() {
                 <Route path="/deportistas" element={<DeportistasPage />} />
                 <Route path="/deportistas/nuevo" element={<DeportistaFormPage />} />
                 <Route path="/deportistas/:id" element={<DeportistaDetailPage />} />
+                <Route path="/deportistas/:id/editar" element={<DeportistaEditPage />} />
                 <Route path="/tiempos" element={<TiemposPage />} />
                 <Route path="/pagos" element={<AdminRoute><PagosPage /></AdminRoute>} />
                 <Route path="/config" element={<AdminRoute><ConfigPage /></AdminRoute>} />
                 <Route path="/usuarios" element={<UsuariosPage />} />
-                <Route path="/agregar-profesor" element={<AdminRoute><UsuariosPage /></AdminRoute>} />
+                <Route path="/agregar-profesor" element={<AdminRoute><AgregarProfesorPage /></AdminRoute>} />
+                <Route path="/clubes" element={<AdminRoute><ClubesPage /></AdminRoute>} />
+                <Route path="/clubes/nuevo" element={<AdminRoute><ClubFormPage /></AdminRoute>} />
+                <Route path="/clubes/:id/editar" element={<AdminRoute><ClubFormPage /></AdminRoute>} />
+                <Route path="/asistencia" element={<AsistenciaPage />} />
+                <Route path="/asistencia/historial" element={<HistorialAsistenciaPage />} />
+                <Route path="/cartas" element={<CartasPage />} />
               </Routes>
             </Layout>
           </ProtectedRoute>

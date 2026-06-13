@@ -9,6 +9,31 @@ export interface Usuario {
   fecha_ingreso?: string;
 }
 
+export interface Representante {
+  id?: number;
+  tipo: 'legal' | 'emergencia';
+  nombre: string;
+  apellido: string;
+  telefono: string;
+  email: string;
+  relacion: string;
+  es_principal: boolean;
+}
+
+export interface Club {
+  id: number;
+  nombre: string;
+  logo: string | null;
+  logo_url: string | null;
+  descripcion: string;
+  direccion: string;
+  telefono: string;
+  email: string;
+  activo: boolean;
+  fecha_creacion: string;
+  deportistas_count?: number;
+}
+
 export interface Deportista {
   id: number;
   nombre: string;
@@ -23,6 +48,17 @@ export interface Deportista {
   categoria: string;
   tiempo_en_novato: string | null;
   activo: boolean;
+  direccion: string;
+  tipo_sangre: string;
+  email_contacto: string;
+  telefono: string;
+  foto: string | null;
+  foto_url: string | null;
+  observaciones_medicas: string;
+  representantes: Representante[];
+  club: number | null;
+  club_info: { id: number; nombre: string; logo_url: string | null } | null;
+  ultima_asistencia: { fecha: string; presente: boolean } | null;
 }
 
 export interface Tiempo {
@@ -30,6 +66,7 @@ export interface Tiempo {
   Deportista: number;
   nombre_deportista: string;
   estilo: 'libre' | 'espalda' | 'mariposa' | 'pecho';
+  distancia: number | null;
   tiempo_segundos: number;
   fecha_registro: string;
   usuario: number;
@@ -96,4 +133,67 @@ export interface PagoHistorial {
   notas: string;
   numero_comprobante: string;
   comprobante_imagen: string | null;
+}
+
+export interface Asistencia {
+  id: number;
+  deportista: number;
+  nombre_deportista: string;
+  fecha: string;
+  sesion: 'manana' | 'tarde' | 'unic';
+  presente: boolean;
+  observaciones: string;
+  registrado_por: number | null;
+  nombre_registrado_por: string | null;
+  fecha_registro: string;
+}
+
+export interface AsistenciaEstadisticas {
+  total: number;
+  presentes: number;
+  ausentes: number;
+  porcentaje: number;
+}
+
+export interface AsistenciaHistorialDia {
+  fecha: string;
+  total: number;
+  presentes: number;
+  ausentes: number;
+  porcentaje: number;
+  detalles: {
+    deportista_id: number;
+    nombre: string;
+    presente: boolean;
+    sesion: 'manana' | 'tarde' | 'unic';
+    observaciones: string;
+    fecha_registro: string | null;
+  }[];
+}
+
+export interface AsistenciaResumenSemanal {
+  semana_inicio: string;
+  semana_fin: string;
+  total_registros: number;
+  total_presentes: number;
+  porcentaje_semanal: number;
+  clubes: {
+    club_id: number;
+    club_nombre: string;
+    total_registros: number;
+    presentes: number;
+    porcentaje: number;
+  }[];
+}
+
+export interface CartaJustificacionData {
+  deportista: Deportista;
+  institucion: string;
+  nombreEvento: string;
+  ciudad: string;
+  fechaInicio: string;
+  fechaFin: string;
+  responsable: string;
+  cargo: string;
+  fechaEmision: string;
 }

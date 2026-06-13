@@ -25,7 +25,11 @@ export function Modal({ show, onClose, title, children, size = 'md' }: ModalProp
       if (e.key === 'Escape') onClose();
     };
     document.addEventListener('keydown', handler);
-    return () => document.removeEventListener('keydown', handler);
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.removeEventListener('keydown', handler);
+      document.body.style.overflow = '';
+    };
   }, [show, onClose]);
 
   if (!show) return null;
@@ -44,7 +48,7 @@ export function Modal({ show, onClose, title, children, size = 'md' }: ModalProp
           <h2 className="text-xl font-bold text-slate-800">{title}</h2>
           <button
             onClick={onClose}
-            className="text-slate-400 hover:text-slate-600 transition-colors p-1 rounded-lg hover:bg-slate-100"
+            className="text-slate-400 hover:text-slate-600 transition-colors p-2.5 rounded-lg hover:bg-slate-100"
             aria-label="Cerrar"
           >
             <Icon name="close" className="w-5 h-5" />

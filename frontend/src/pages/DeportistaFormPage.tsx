@@ -1,17 +1,88 @@
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useMutation } from '@tanstack/react-query';
-import { deportivoService } from '../services/api';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { deportivoService, clubService } from '../services/api';
 import { useToast } from '../hooks/useToast';
+import type { Representante } from '../types';
+
+const tiposSangre = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'] as const;
+
+function calcularEdad(fechaNacimiento: string): number | null {
+  if (!fechaNacimiento) return null;
+  const hoy = new Date();
+  const nac = new Date(fechaNacimiento);
+  let edad = hoy.getFullYear() - nac.getFullYear();
+  const mes = hoy.getMonth() - nac.getMonth();
+  if (mes < 0 || (mes === 0 && hoy.getDate() < nac.getDate())) {
+    edad--;
+  }
+  return edad;
+}
+
+function calcularCategoria(fechaNacimiento: string): string {
+  const edad = calcularEdad(fechaNacimiento);
+  if (edad === null || edad < 0) return '';
+  if (edad < 6) return 'menor';
+  if (edad <= 12) return String(edad);
+  if (edad <= 14) return '13-14';
+  if (edad <= 17) return '15-17';
+  if (edad <= 24) return '18-24';
+  return '25+';
+}
+
+const initialRepresentante = (): Representante => ({
+  tipo: 'legal',
+  nombre: '',
+  apellido: '',
+  telefono: '',
+  email: '',
+  relacion: '',
+  es_principal: true,
+});
 
 export function DeportistaFormPage() {
   const [formData, setFormData] = useState({
     nombre: '',
     apellido: '',
     fecha_nacimiento: '',
+    direccion: '',
+    tipo_sangre: '',
+    email_contacto: '',
+    telefono: '',
+    observaciones_medicas: '',
+    club: '' as string,
   });
+  const [representantes, setRepresentantes] = useState<Representante[]>([
+    initialRepresentante(),
+  ]);
+  const [fotoFile, setFotoFile] = useState<File | null>(null);
+  const [fotoPreview, setFotoPreview] = useState<string | null>(null);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+
   const navigate = useNavigate();
   const { addToast } = useToast();
+
+  const { data: clubes = [] } = useQuery({
+    queryKey: ['clubes', 'activos'],
+    queryFn: () => clubService.getActivos().then((r) => r.data),
+  });
+
+  const esMenor = useMemo(() => {
+    const edad = calcularEdad(formData.fecha_nacimiento);
+    return edad !== null && edad < 18;
+  }, [formData.fecha_nacimiento]);
+
+  const mayorEdadTelefono = useMemo(() => {
+    const edad = calcularEdad(formData.fecha_nacimiento);
+    return edad !== null && edad >= 13;
+  }, [formData.fecha_nacimiento]);
+
+  const categoria = useMemo(
+    () => calcularCategoria(formData.fecha_nacimiento),
+    [formData.fecha_nacimiento]
+  );
+
+  const tituloRepresentante = esMenor ? 'Representante Legal' : 'Contacto de Emergencia';
 
   const createMutation = useMutation({
     mutationFn: deportivoService.create,
@@ -24,53 +95,391 @@ export function DeportistaFormPage() {
     },
   });
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    createMutation.mutate(formData);
+  const updateRepresentante = (index: number, field: keyof Representante, value: string) => {
+    setRepresentantes((prev) =>
+      prev.map((r, i) => (i === index ? { ...r, [field]: value } : r))
+    );
   };
 
+  const agregarRepresentante = () => {
+    if (representantes.length < 2) {
+      setRepresentantes((prev) => [
+        ...prev,
+        { ...initialRepresentante(), tipo: esMenor ? 'legal' : 'emergencia', es_principal: false },
+      ]);
+    }
+  };
+
+  const eliminarRepresentante = (index: number) => {
+    setRepresentantes((prev) => prev.filter((_, i) => i !== index));
+  };
+
+  const handleFotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0] || null;
+    setFotoFile(file);
+    if (file) {
+      setFotoPreview(URL.createObjectURL(file));
+    } else {
+      setFotoPreview(null);
+    }
+  };
+
+  const validate = (): boolean => {
+    const newErrors: Record<string, string> = {};
+
+    if (formData.nombre.trim().length < 2) newErrors.nombre = 'El nombre debe tener al menos 2 caracteres';
+    if (formData.apellido.trim().length < 2) newErrors.apellido = 'El apellido debe tener al menos 2 caracteres';
+    if (!formData.fecha_nacimiento) newErrors.fecha_nacimiento = 'La fecha de nacimiento es requerida';
+    if (mayorEdadTelefono && formData.telefono.trim().length < 6) newErrors.telefono = 'El teléfono es requerido (mínimo 6 caracteres)';
+
+    representantes.forEach((rep, i) => {
+      const prefix = `rep${i}`;
+      if (rep.nombre.trim().length < 2) newErrors[`${prefix}_nombre`] = 'Mínimo 2 caracteres';
+      if (rep.apellido.trim().length < 2) newErrors[`${prefix}_apellido`] = 'Mínimo 2 caracteres';
+      if (rep.telefono.trim().length < 6) newErrors[`${prefix}_telefono`] = 'Mínimo 6 caracteres';
+      if (rep.relacion.trim().length < 2) newErrors[`${prefix}_relacion`] = 'Requerido';
+    });
+
+    setErrors(newErrors);
+    return Object.keys(newErrors).length === 0;
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!validate()) return;
+
+    const tipoRep = esMenor ? 'legal' : 'emergencia';
+    const reps = representantes.map((r, i) => ({
+      ...r,
+      tipo: tipoRep,
+      es_principal: i === 0,
+    }));
+
+    createMutation.mutate({
+      ...formData,
+      club: formData.club ? Number(formData.club) : null,
+      representantes: reps,
+      foto: fotoFile,
+    });
+  };
+
+  const inputClass = (field?: string) =>
+    `w-full p-3 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 ${
+      field && errors[field] ? 'border-red-400 bg-red-50' : 'border-slate-300'
+    }`;
+
   return (
-    <div className="max-w-md mx-auto space-y-4">
+    <div className="max-w-2xl mx-auto space-y-6">
       <h1 className="text-2xl font-bold text-slate-800">Nuevo Deportista</h1>
 
-      <form onSubmit={handleSubmit} className="space-y-4 bg-white p-6 rounded-lg shadow-sm border border-slate-200">
-        <div>
-          <label className="block text-sm font-medium text-slate-700 mb-1">Nombre</label>
-          <input
-            type="text"
-            value={formData.nombre}
-            onChange={(e) => setFormData({ ...formData, nombre: e.target.value })}
-            className="w-full p-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-            required
-          />
+      <form onSubmit={handleSubmit} className="space-y-6">
+        {/* Datos Personales */}
+        <div className="bg-white p-6 rounded-lg shadow-sm border border-slate-200 space-y-4">
+          <h2 className="text-lg font-semibold text-slate-700 border-b border-slate-200 pb-2">
+            Datos Personales
+          </h2>
+
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1">
+              Foto de Perfil
+            </label>
+            <div className="flex items-center gap-4">
+              {fotoPreview && (
+                <div className="shrink-0">
+                  <img
+                    src={fotoPreview}
+                    alt="Preview de la foto"
+                    className="w-20 h-20 object-cover rounded-full border-2 border-slate-200"
+                  />
+                </div>
+              )}
+              <div className="flex-1">
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={handleFotoChange}
+                  className="w-full p-2 border border-slate-300 rounded-lg text-sm text-slate-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-sm file:font-medium file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100"
+                />
+                <p className="text-xs text-slate-400 mt-1">Formatos: JPG, PNG. Tamaño máximo recomendado: 2MB</p>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Nombres</label>
+              <input
+                type="text"
+                value={formData.nombre}
+                onChange={(e) => setFormData({ ...formData, nombre: e.target.value })}
+                className={inputClass('nombre')}
+                required
+              />
+              {errors.nombre && <p className="text-xs text-red-500 mt-1">{errors.nombre}</p>}
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Apellidos</label>
+              <input
+                type="text"
+                value={formData.apellido}
+                onChange={(e) => setFormData({ ...formData, apellido: e.target.value })}
+                className={inputClass('apellido')}
+                required
+              />
+              {errors.apellido && <p className="text-xs text-red-500 mt-1">{errors.apellido}</p>}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">
+                Fecha de Nacimiento
+              </label>
+              <input
+                type="date"
+                value={formData.fecha_nacimiento}
+                onChange={(e) => setFormData({ ...formData, fecha_nacimiento: e.target.value })}
+                className={inputClass('fecha_nacimiento')}
+                required
+              />
+              {errors.fecha_nacimiento && (
+                <p className="text-xs text-red-500 mt-1">{errors.fecha_nacimiento}</p>
+              )}
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">
+                Tipo de Sangre
+              </label>
+              <select
+                value={formData.tipo_sangre}
+                onChange={(e) => setFormData({ ...formData, tipo_sangre: e.target.value })}
+                className={inputClass()}
+              >
+                <option value="">Seleccionar...</option>
+                {tiposSangre.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1">
+              Club
+            </label>
+            <select
+              value={formData.club}
+              onChange={(e) => setFormData({ ...formData, club: e.target.value })}
+              className={inputClass()}
+            >
+              <option value="">Sin club</option>
+              {clubes.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.nombre}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1">
+              Dirección de Domicilio
+            </label>
+            <input
+              type="text"
+              value={formData.direccion}
+              onChange={(e) => setFormData({ ...formData, direccion: e.target.value })}
+              className={inputClass()}
+              placeholder="Calle, número, colonia, ciudad..."
+            />
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1">
+              Correo Electrónico
+            </label>
+            <input
+              type="email"
+              value={formData.email_contacto}
+              onChange={(e) => setFormData({ ...formData, email_contacto: e.target.value })}
+              className={inputClass()}
+              placeholder="correo@ejemplo.com"
+            />
+          </div>
+
+          {mayorEdadTelefono && (
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">
+                Teléfono del Deportista *
+              </label>
+              <input
+                type="tel"
+                value={formData.telefono}
+                onChange={(e) => setFormData({ ...formData, telefono: e.target.value })}
+                className={inputClass('telefono')}
+                placeholder="Ej: 5512345678"
+                required
+              />
+              {errors.telefono && <p className="text-xs text-red-500 mt-1">{errors.telefono}</p>}
+            </div>
+          )}
+
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1">
+              Observaciones Médicas
+            </label>
+            <textarea
+              value={formData.observaciones_medicas}
+              onChange={(e) => setFormData({ ...formData, observaciones_medicas: e.target.value })}
+              className={inputClass()}
+              rows={3}
+              placeholder="Enfermedades, alergias, tratamientos médicos, condiciones especiales..."
+            />
+          </div>
+
+          {categoria && (
+            <div className="bg-blue-50 border border-blue-200 rounded-lg p-3">
+              <span className="text-sm text-blue-700">
+                Categoría calculada: <strong>{categoria}</strong>
+              </span>
+            </div>
+          )}
         </div>
 
-        <div>
-          <label className="block text-sm font-medium text-slate-700 mb-1">Apellido</label>
-          <input
-            type="text"
-            value={formData.apellido}
-            onChange={(e) => setFormData({ ...formData, apellido: e.target.value })}
-            className="w-full p-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-            required
-          />
-        </div>
+        {/* Representantes / Contacto de Emergencia */}
+        <div className="bg-white p-6 rounded-lg shadow-sm border border-slate-200 space-y-4">
+          <div className="flex items-center justify-between border-b border-slate-200 pb-2">
+            <h2 className="text-lg font-semibold text-slate-700">
+              {tituloRepresentante}
+              {esMenor ? ' (Menor de 18)' : ' (Mayor de 18)'}
+            </h2>
+            {representantes.length < 2 && (
+              <button
+                type="button"
+                onClick={agregarRepresentante}
+                className="text-sm text-blue-600 hover:text-blue-800 font-medium"
+              >
+                + Agregar segundo
+              </button>
+            )}
+          </div>
 
-        <div>
-          <label className="block text-sm font-medium text-slate-700 mb-1">Fecha de Nacimiento</label>
-          <input
-            type="date"
-            value={formData.fecha_nacimiento}
-            onChange={(e) => setFormData({ ...formData, fecha_nacimiento: e.target.value })}
-            className="w-full p-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-            required
-          />
+          <p className="text-sm text-slate-500">
+            {esMenor
+              ? 'Como el deportista es menor de 18 años, registre al menos un representante legal.'
+              : 'Como el deportista es mayor de 18 años, registre un contacto de emergencia de confianza.'}
+          </p>
+
+          {representantes.map((rep, index) => (
+            <div
+              key={index}
+              className="border border-slate-200 rounded-lg p-4 space-y-3 bg-slate-50"
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-sm font-medium text-slate-600">
+                  {index === 0 ? 'Principal' : 'Secundario'}
+                </span>
+                {representantes.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => eliminarRepresentante(index)}
+                    className="text-xs text-red-500 hover:text-red-700"
+                  >
+                    Eliminar
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">Nombres</label>
+                  <input
+                    type="text"
+                    value={rep.nombre}
+                    onChange={(e) => updateRepresentante(index, 'nombre', e.target.value)}
+                    className={inputClass(`rep${index}_nombre`)}
+                    required
+                  />
+                  {errors[`rep${index}_nombre`] && (
+                    <p className="text-xs text-red-500 mt-1">{errors[`rep${index}_nombre`]}</p>
+                  )}
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">Apellidos</label>
+                  <input
+                    type="text"
+                    value={rep.apellido}
+                    onChange={(e) => updateRepresentante(index, 'apellido', e.target.value)}
+                    className={inputClass(`rep${index}_apellido`)}
+                    required
+                  />
+                  {errors[`rep${index}_apellido`] && (
+                    <p className="text-xs text-red-500 mt-1">{errors[`rep${index}_apellido`]}</p>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">
+                    Teléfono / Celular
+                  </label>
+                  <input
+                    type="tel"
+                    value={rep.telefono}
+                    onChange={(e) => updateRepresentante(index, 'telefono', e.target.value)}
+                    className={inputClass(`rep${index}_telefono`)}
+                    placeholder="Ej: 5512345678"
+                    required
+                  />
+                  {errors[`rep${index}_telefono`] && (
+                    <p className="text-xs text-red-500 mt-1">{errors[`rep${index}_telefono`]}</p>
+                  )}
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">
+                    Correo Electrónico
+                  </label>
+                  <input
+                    type="email"
+                    value={rep.email}
+                    onChange={(e) => updateRepresentante(index, 'email', e.target.value)}
+                    className={inputClass()}
+                    placeholder="correo@ejemplo.com"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">
+                  {esMenor ? 'Parentesco / Relación' : 'Relación con el deportista'}
+                </label>
+                <input
+                  type="text"
+                  value={rep.relacion}
+                  onChange={(e) => updateRepresentante(index, 'relacion', e.target.value)}
+                  className={inputClass(`rep${index}_relacion`)}
+                  placeholder={esMenor ? 'Madre, Padre, Tutor...' : 'Amigo, familiar, entrenador...'}
+                  required
+                />
+                {errors[`rep${index}_relacion`] && (
+                  <p className="text-xs text-red-500 mt-1">{errors[`rep${index}_relacion`]}</p>
+                )}
+              </div>
+            </div>
+          ))}
         </div>
 
         <button
           type="submit"
           disabled={createMutation.isPending}
-          className="w-full py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 transition-colors"
+          className="w-full py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 transition-colors font-medium"
         >
           {createMutation.isPending ? 'Guardando...' : 'Crear Deportista'}
         </button>

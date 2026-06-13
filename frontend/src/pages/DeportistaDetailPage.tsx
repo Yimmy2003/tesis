@@ -1,9 +1,14 @@
 import { useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { deportivoService } from '../services/api';
+import { deportivoService, asistenciaService } from '../services/api';
 import { useAuth } from '../hooks/useAuth';
 import { useToast } from '../hooks/useToast';
+import { ConfirmModal } from '../components/ui/ConfirmModal';
+import { TiempoEstadisticas } from '../components/TiempoEstadisticas';
+import { TiempoEvolucionChart } from '../components/TiempoEvolucionChart';
+import { TiempoHistorialLista } from '../components/TiempoHistorialLista';
+import type { Asistencia } from '../types';
 
 const estilos = ['libre', 'espalda', 'mariposa', 'pecho'] as const;
 
@@ -18,6 +23,7 @@ export function DeportistaDetailPage() {
   const [novatoConfirmText, setNovatoConfirmText] = useState('');
   const [showStatusConfirm, setShowStatusConfirm] = useState(false);
   const [statusConfirmText, setStatusConfirmText] = useState('');
+  const [showPhotoModal, setShowPhotoModal] = useState(false);
 
   const { data: deportista } = useQuery({
     queryKey: ['deportista', id],
@@ -27,6 +33,16 @@ export function DeportistaDetailPage() {
   const { data: tiempos } = useQuery({
     queryKey: ['tiempos', id],
     queryFn: () => Number(id) ? deportivoService.getTiempos(Number(id)).then((r) => r.data) : Promise.resolve([]),
+  });
+
+  const { data: estadisticasAsistencia } = useQuery({
+    queryKey: ['asistencias', 'estadisticas', id],
+    queryFn: () => Number(id) ? asistenciaService.getEstadisticas(Number(id)).then((r) => r.data) : Promise.resolve(null),
+  });
+
+  const { data: historialAsistencia = [] } = useQuery({
+    queryKey: ['asistencias', 'historial', id],
+    queryFn: () => Number(id) ? asistenciaService.getAll({ deportista_id: String(id) }).then((r) => r.data) : Promise.resolve([]),
   });
 
   const setNovatoMutation = useMutation({
@@ -60,16 +76,39 @@ export function DeportistaDetailPage() {
   if (!deportista) return <div className="text-center py-8 text-slate-500">Cargando...</div>;
 
   const latestTiempos = {
-    libre: tiempos?.find((t: any) => t.estilo === 'libre'),
-    espalda: tiempos?.find((t: any) => t.estilo === 'espalda'),
-    mariposa: tiempos?.find((t: any) => t.estilo === 'mariposa'),
-    pecho: tiempos?.find((t: any) => t.estilo === 'pecho'),
+    libre: tiempos?.filter((t: any) => t.estilo === 'libre').sort((a: any, b: any) => a.tiempo_segundos - b.tiempo_segundos)[0],
+    espalda: tiempos?.filter((t: any) => t.estilo === 'espalda').sort((a: any, b: any) => a.tiempo_segundos - b.tiempo_segundos)[0],
+    mariposa: tiempos?.filter((t: any) => t.estilo === 'mariposa').sort((a: any, b: any) => a.tiempo_segundos - b.tiempo_segundos)[0],
+    pecho: tiempos?.filter((t: any) => t.estilo === 'pecho').sort((a: any, b: any) => a.tiempo_segundos - b.tiempo_segundos)[0],
   };
 
   return (
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
+        <div className="flex items-center gap-4">
+          {deportista.foto_url ? (
+            <button
+              onClick={() => setShowPhotoModal(true)}
+              className="relative group shrink-0 cursor-pointer"
+              title="Ver foto de perfil"
+            >
+              <img
+                src={deportista.foto_url}
+                alt={`${deportista.nombre} ${deportista.apellido}`}
+                className="w-16 h-16 sm:w-20 sm:h-20 object-cover rounded-full border-2 border-slate-200 group-hover:border-blue-400 transition-all group-hover:shadow-lg"
+              />
+              <div className="absolute inset-0 rounded-full bg-black/0 group-hover:bg-black/20 transition-all flex items-center justify-center">
+                <svg className="w-5 h-5 text-white opacity-0 group-hover:opacity-100 transition-opacity" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0zM10 7v3m0 0v3m0-3h3m-3 0H7" />
+                </svg>
+              </div>
+            </button>
+          ) : (
+            <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-slate-100 flex items-center justify-center text-slate-400 text-2xl font-bold shrink-0">
+              {deportista.nombre.charAt(0)}{deportista.apellido.charAt(0)}
+            </div>
+          )}
+          <div>
           <h1 className="text-xl sm:text-2xl font-bold text-slate-800">
             {deportista.nombre} {deportista.apellido}
           </h1>
@@ -84,17 +123,37 @@ export function DeportistaDetailPage() {
             <span className="text-sm text-slate-500">
               Categoría: <span className="font-semibold">{deportista.categoria}</span>
             </span>
+            {deportista.club_info && (
+              <span className="px-2 py-0.5 rounded text-sm font-medium bg-blue-100 text-blue-700 flex items-center gap-1.5">
+                {deportista.club_info.logo_url && (
+                  <img src={deportista.club_info.logo_url} alt="" className="w-4 h-4 rounded object-cover" />
+                )}
+                {deportista.club_info.nombre}
+              </span>
+            )}
           </div>
         </div>
-        <button
-          onClick={() => navigate(`/tiempos?deportista=${id}`)}
-          className="bg-blue-600 text-white px-4 py-2.5 rounded-lg text-sm hover:bg-blue-700 transition-colors self-start sm:self-auto"
-        >
-          + Registrar Tiempo
-        </button>
+        </div>
+        <div className="flex gap-2 self-start sm:self-auto">
+          {isAdmin && (
+            <button
+              onClick={() => navigate(`/deportistas/${id}/editar`)}
+              className="bg-slate-600 text-white px-4 py-2.5 rounded-lg text-sm hover:bg-slate-700 transition-colors"
+            >
+              Editar
+            </button>
+          )}
+          <button
+            onClick={() => navigate(`/tiempos?deportista=${id}`)}
+            className="bg-blue-600 text-white px-4 py-2.5 rounded-lg text-sm hover:bg-blue-700 transition-colors"
+          >
+            + Registrar Tiempo
+          </button>
+        </div>
       </div>
 
       <div className="bg-white p-4 rounded-lg shadow-sm border border-slate-200">
+        <h2 className="font-semibold text-slate-800 mb-3">Información Personal</h2>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
           <div>
             <span className="text-slate-500">Fecha de nacimiento:</span>
@@ -104,6 +163,41 @@ export function DeportistaDetailPage() {
             <span className="text-slate-500">Inicio entrenamiento:</span>
             <p className="font-medium">{new Date(deportista.fecha_inicio_entrenamiento).toLocaleDateString()}</p>
           </div>
+          {deportista.direccion && (
+            <div>
+              <span className="text-slate-500">Dirección:</span>
+              <p className="font-medium">{deportista.direccion}</p>
+            </div>
+          )}
+          {deportista.tipo_sangre && (
+            <div>
+              <span className="text-slate-500">Tipo de sangre:</span>
+              <p className="font-medium">{deportista.tipo_sangre}</p>
+            </div>
+          )}
+          {deportista.club_info && (
+            <div>
+              <span className="text-slate-500">Club:</span>
+              <div className="flex items-center gap-2 mt-0.5">
+                {deportista.club_info.logo_url && (
+                  <img src={deportista.club_info.logo_url} alt="" className="w-6 h-6 rounded object-cover" />
+                )}
+                <p className="font-medium text-blue-600">{deportista.club_info.nombre}</p>
+              </div>
+            </div>
+          )}
+          {deportista.email_contacto && (
+            <div>
+              <span className="text-slate-500">Correo electrónico:</span>
+              <p className="font-medium">{deportista.email_contacto}</p>
+            </div>
+          )}
+          {deportista.telefono && (
+            <div>
+              <span className="text-slate-500">Teléfono:</span>
+              <p className="font-medium">{deportista.telefono}</p>
+            </div>
+          )}
           {deportista.tiempo_en_novato && (
             <div>
               <span className="text-slate-500">Tiempo en novato:</span>
@@ -111,6 +205,14 @@ export function DeportistaDetailPage() {
             </div>
           )}
         </div>
+        {deportista.observaciones_medicas && (
+          <div className="mt-4">
+            <span className="text-slate-500 text-sm">Observaciones médicas:</span>
+            <p className="font-medium text-sm bg-amber-50 border border-amber-200 rounded p-2 mt-1">
+              {deportista.observaciones_medicas}
+            </p>
+          </div>
+        )}
 
         <div className="mt-4 flex flex-col sm:flex-row gap-2">
           {isAdmin && (
@@ -136,15 +238,43 @@ export function DeportistaDetailPage() {
               )}
             </div>
           ) : (
-            <button
-              onClick={() => setShowNovatoConfirm(true)}
-              className="px-4 py-2 bg-green-600 text-white rounded-lg text-sm hover:bg-green-700 transition-colors"
-            >
-              Hacer Novato
-            </button>
+            isAdmin && (
+              <button
+                onClick={() => setShowNovatoConfirm(true)}
+                className="px-4 py-2 bg-green-600 text-white rounded-lg text-sm hover:bg-green-700 transition-colors"
+              >
+                Hacer Novato
+              </button>
+            )
           )}
         </div>
       </div>
+
+      {/* Representantes / Contactos de Emergencia */}
+      {deportista.representantes && deportista.representantes.length > 0 && (
+        <div className="bg-white p-4 rounded-lg shadow-sm border border-slate-200">
+          <h2 className="font-semibold text-slate-800 mb-3">
+            {deportista.representantes[0]?.tipo === 'legal'
+              ? 'Representantes Legales'
+              : 'Contactos de Emergencia'}
+          </h2>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {deportista.representantes.map((rep, idx) => (
+              <div key={rep.id || idx} className="p-3 bg-slate-50 rounded-lg border border-slate-200">
+                <div className="flex items-center gap-2 mb-2">
+                  <span className="text-xs font-medium text-white bg-blue-600 px-2 py-0.5 rounded">
+                    {rep.es_principal ? 'Principal' : 'Secundario'}
+                  </span>
+                </div>
+                <p className="font-medium text-slate-800">{rep.nombre} {rep.apellido}</p>
+                <p className="text-sm text-slate-600">Relación: {rep.relacion}</p>
+                <p className="text-sm text-slate-600">Teléfono: {rep.telefono}</p>
+                {rep.email && <p className="text-sm text-slate-600">Email: {rep.email}</p>}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div className="bg-white p-4 rounded-lg shadow-sm border border-slate-200">
         <h2 className="font-semibold text-slate-800 mb-3">Mejores Tiempos</h2>
@@ -165,127 +295,132 @@ export function DeportistaDetailPage() {
       </div>
 
       {tiempos && tiempos.length > 0 && (
+        <>
+          <TiempoEstadisticas tiempos={tiempos} />
+          <TiempoEvolucionChart tiempos={tiempos} />
+          <TiempoHistorialLista tiempos={tiempos} />
+        </>
+      )}
+
+      {/* Asistencia */}
+      {estadisticasAsistencia && (
         <div className="bg-white p-4 rounded-lg shadow-sm border border-slate-200">
-          <h2 className="font-semibold text-slate-800 mb-3">Historial de Tiempos</h2>
-          <div className="space-y-2 max-h-60 overflow-y-auto">
-            {tiempos.map((t: any) => (
-              <div
-                key={t.id}
-                className="flex justify-between text-sm p-2 bg-slate-50 rounded"
-              >
-                <span className="capitalize font-medium">
-                  {t.estilo === 'libre' ? 'Crol' : t.estilo}
-                </span>
-                <span className="font-mono">{t.tiempo_segundos}s</span>
-                <span className="text-slate-500">
-                  {new Date(t.fecha_registro).toLocaleDateString()}
-                </span>
+          <h2 className="font-semibold text-slate-800 mb-3">Asistencia</h2>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4">
+            <div className="p-3 bg-slate-50 rounded text-center">
+              <div className="text-2xl font-bold text-slate-800">{estadisticasAsistencia.total}</div>
+              <div className="text-xs text-slate-500">Total sesiones</div>
+            </div>
+            <div className="p-3 bg-green-50 rounded text-center">
+              <div className="text-2xl font-bold text-green-600">{estadisticasAsistencia.presentes}</div>
+              <div className="text-xs text-slate-500">Presentes</div>
+            </div>
+            <div className="p-3 bg-red-50 rounded text-center">
+              <div className="text-2xl font-bold text-red-600">{estadisticasAsistencia.ausentes}</div>
+              <div className="text-xs text-slate-500">Ausentes</div>
+            </div>
+            <div className="p-3 bg-blue-50 rounded text-center">
+              <div className="text-2xl font-bold text-blue-600">{estadisticasAsistencia.porcentaje}%</div>
+              <div className="text-xs text-slate-500">Asistencia</div>
+            </div>
+          </div>
+
+          {historialAsistencia.length > 0 && (
+            <div>
+              <h3 className="text-sm font-medium text-slate-600 mb-2">Últimos registros</h3>
+              <div className="space-y-1.5 max-h-48 overflow-y-auto">
+                {historialAsistencia.slice(0, 15).map((a: Asistencia) => (
+                  <div key={a.id} className="flex items-center justify-between text-sm p-2 bg-slate-50 rounded gap-2">
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className={`w-2.5 h-2.5 rounded-full ${a.presente ? 'bg-green-500' : 'bg-red-400'}`} />
+                      <span className="font-medium text-xs sm:text-sm">
+                        {new Date(a.fecha + 'T12:00:00').toLocaleDateString('es-MX', { day: '2-digit', month: 'short' })}
+                      </span>
+                      {a.sesion && a.sesion !== 'unic' && (
+                        <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-slate-200 text-slate-600">
+                          {a.sesion === 'manana' ? 'AM' : 'PM'}
+                        </span>
+                      )}
+                    </div>
+                    <span className={`text-xs font-medium px-1.5 py-0.5 rounded ${
+                      a.presente ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-600'
+                    }`}>
+                      {a.presente ? 'Presente' : 'Ausente'}
+                    </span>
+                    {a.observaciones && (
+                      <span className="text-xs text-slate-400 hidden sm:inline truncate">{a.observaciones}</span>
+                    )}
+                    <span className="text-xs text-slate-400 shrink-0">
+                      {new Date(a.fecha_registro).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })}
+                    </span>
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
+            </div>
+          )}
         </div>
       )}
 
-      {showNovatoConfirm && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-          <div className="bg-white p-6 rounded-lg shadow-xl max-w-md mx-4">
-            <h2 className="text-xl font-bold text-red-700 mb-4">⚠️ Advertencia</h2>
-            <p className="text-slate-800 mb-2">
-              Estás a punto de marcar a <strong>{deportista.nombre} {deportista.apellido}</strong> como novato.
-            </p>
-            <div className="p-3 bg-red-50 border border-red-200 rounded-lg mb-4">
-              <p className="text-sm text-red-700 font-medium">
-                Esta acción es <strong>permanente e irreversible</strong>.
-              </p>
-              <p className="text-sm text-red-600 mt-1">
-                Una vez que un deportista es designado novato, no podrá revertirse.
-              </p>
-            </div>
-            <p className="text-slate-600 text-sm mb-2">
-              Escribe <strong>"confirmar"</strong> para continuar:
-            </p>
-            <input
-              type="text"
-              value={novatoConfirmText}
-              onChange={(e) => setNovatoConfirmText(e.target.value)}
-              placeholder="Escribe confirmar"
-              className="w-full p-2 border rounded mb-4"
+      {/* Modal foto de perfil */}
+      {showPhotoModal && deportista.foto_url && (
+        <div
+          className="fixed inset-0 bg-black/70 flex items-center justify-center p-4 z-50"
+          onClick={() => setShowPhotoModal(false)}
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="relative max-w-lg w-full" onClick={(e) => e.stopPropagation()}>
+            <button
+              onClick={() => setShowPhotoModal(false)}
+              className="absolute -top-12 right-0 text-white/80 hover:text-white transition-colors p-1"
+              aria-label="Cerrar"
+            >
+              <svg className="w-7 h-7" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+              </svg>
+            </button>
+            <img
+              src={deportista.foto_url}
+              alt={`${deportista.nombre} ${deportista.apellido}`}
+              className="w-full rounded-2xl shadow-2xl object-cover"
             />
-            <div className="flex gap-2">
-              <button
-                onClick={() => { setShowNovatoConfirm(false); setNovatoConfirmText(''); }}
-                className="flex-1 py-2 bg-slate-200 text-slate-700 rounded hover:bg-slate-300"
-              >
-                Cancelar
-              </button>
-              <button
-                onClick={() => {
-                  if (novatoConfirmText.toLowerCase() === 'confirmar') {
-                    setNovatoMutation.mutate();
-                  }
-                }}
-                disabled={setNovatoMutation.isPending || novatoConfirmText.toLowerCase() !== 'confirmar'}
-                className="flex-1 py-2 bg-red-600 text-white rounded hover:bg-red-700 disabled:opacity-50"
-              >
-                {setNovatoMutation.isPending ? 'Procesando...' : 'Sí, hacer novato'}
-              </button>
+            <div className="text-center mt-3">
+              <p className="text-white font-semibold text-lg">{deportista.nombre} {deportista.apellido}</p>
+              <p className="text-white/60 text-sm">Foto de perfil</p>
             </div>
           </div>
         </div>
       )}
 
-      {showStatusConfirm && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-          <div className="bg-white p-6 rounded-lg shadow-xl max-w-md mx-4">
-            <h2 className="text-xl font-bold mb-4 text-slate-800">
-              {deportista.activo ? 'Desactivar Deportista' : 'Reactivar Deportista'}
-            </h2>
-            <p className="text-slate-600 mb-2">
-              {deportista.activo ? (
-                <>¿Estás seguro que quieres desactivar a <strong>{deportista.nombre} {deportista.apellido}</strong>?</>
-              ) : (
-                <>¿Estás seguro que quieres reactivar a <strong>{deportista.nombre} {deportista.apellido}</strong>?</>
-              )}
-            </p>
-            <p className="text-sm text-slate-500 mb-4">
-              {deportista.activo
-                ? 'El deportista dejará de aparecer en la lista general.'
-                : 'El deportista volverá a estar disponible en la lista general.'}
-            </p>
-            <p className="text-slate-600 text-sm mb-2">
-              Escribe <strong>"confirmar"</strong> para continuar:
-            </p>
-            <input
-              type="text"
-              value={statusConfirmText}
-              onChange={(e) => setStatusConfirmText(e.target.value)}
-              placeholder="Escribe confirmar"
-              className="w-full p-2 border rounded mb-4"
-            />
-            <div className="flex gap-2">
-              <button
-                onClick={() => { setShowStatusConfirm(false); setStatusConfirmText(''); }}
-                className="flex-1 py-2 bg-slate-200 text-slate-700 rounded hover:bg-slate-300"
-              >
-                Cancelar
-              </button>
-              <button
-                onClick={() => {
-                  if (statusConfirmText.toLowerCase() === 'confirmar') {
-                    toggleActivoMutation.mutate();
-                  }
-                }}
-                disabled={toggleActivoMutation.isPending || statusConfirmText.toLowerCase() !== 'confirmar'}
-                className={`flex-1 py-2 text-white rounded disabled:opacity-50 ${
-                  deportista.activo ? 'bg-red-600 hover:bg-red-700' : 'bg-green-600 hover:bg-green-700'
-                }`}
-              >
-                {toggleActivoMutation.isPending ? 'Procesando...' : deportista.activo ? 'Sí, desactivar' : 'Sí, reactivar'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmModal
+        show={showNovatoConfirm}
+        onClose={() => { setShowNovatoConfirm(false); setNovatoConfirmText(''); }}
+        onConfirm={() => setNovatoMutation.mutate()}
+        title="⚠️ Advertencia"
+        message={`Estás a punto de marcar a ${deportista.nombre} ${deportista.apellido} como novato.`}
+        warningText="Esta acción es permanente e irreversible. Una vez que un deportista es designado novato, no podrá revertirse."
+        confirmLabel="Sí, hacer novato"
+        variant="danger"
+        isPending={setNovatoMutation.isPending}
+      />
+
+      <ConfirmModal
+        show={showStatusConfirm}
+        onClose={() => { setShowStatusConfirm(false); setStatusConfirmText(''); }}
+        onConfirm={() => toggleActivoMutation.mutate()}
+        title={deportista.activo ? 'Desactivar Deportista' : 'Reactivar Deportista'}
+        message={deportista.activo
+          ? `¿Estás seguro que quieres desactivar a ${deportista.nombre} ${deportista.apellido}?`
+          : `¿Estás seguro que quieres reactivar a ${deportista.nombre} ${deportista.apellido}?`
+        }
+        warningText={deportista.activo
+          ? 'El deportista dejará de aparecer en la lista general.'
+          : 'El deportista volverá a estar disponible en la lista general.'
+        }
+        confirmLabel={deportista.activo ? 'Sí, desactivar' : 'Sí, reactivar'}
+        variant="danger"
+        isPending={toggleActivoMutation.isPending}
+      />
     </div>
   );
 }

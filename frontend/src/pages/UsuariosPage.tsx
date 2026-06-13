@@ -161,12 +161,12 @@ export function UsuariosPage() {
           placeholder="Buscar por nombre o email..."
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          className="w-full pl-10 p-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+          className="w-full pl-10 p-3 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
         />
       </div>
 
       <div className="bg-white rounded-lg shadow-sm border border-slate-200 overflow-x-auto">
-        <table className="w-full text-left min-w-[550px]">
+        <table className="w-full text-left min-w-[550px] hidden sm:table">
           <thead className="bg-slate-50">
             <tr>
               <th className="p-3 text-sm font-medium text-slate-600">Nombre</th>
@@ -216,6 +216,43 @@ export function UsuariosPage() {
             ))}
           </tbody>
         </table>
+
+        <div className="sm:hidden divide-y divide-slate-100">
+          {filteredUsuarios?.map((u) => (
+            <div key={u.id} className="p-4 space-y-2">
+              <div className="flex items-start justify-between">
+                <div>
+                  <div className="font-medium text-slate-800">{u.first_name || 'N/A'} {u.last_name || ''}</div>
+                  <div className="text-xs text-slate-500">{u.email}</div>
+                </div>
+                <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-medium ${u.rol === 'admin' ? 'bg-purple-100 text-purple-700' : 'bg-blue-100 text-blue-700'}`}>
+                  <Icon name={u.rol === 'admin' ? 'settings' : 'users'} className="w-3 h-3" />
+                  {u.rol === 'admin' ? 'Admin' : 'Profesor'}
+                </span>
+              </div>
+              {isAdmin && (
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <button onClick={() => openEdit(u)} className="flex items-center gap-1 text-blue-600 text-sm hover:underline">
+                    <Icon name="edit" className="w-3.5 h-3.5" />
+                    Editar
+                  </button>
+                  <button
+                    onClick={() => setDeleteModal({
+                      show: true, id: u.id,
+                      nombre: `${u.first_name || ''} ${u.last_name || ''}`.trim() || u.email,
+                    })}
+                    className="flex items-center gap-1 text-red-600 text-sm hover:underline"
+                    disabled={u.id === currentUser?.id}
+                  >
+                    <Icon name="delete" className="w-3.5 h-3.5" />
+                    {u.id === currentUser?.id ? 'Eres tú' : 'Eliminar'}
+                  </button>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+
         {(!filteredUsuarios || filteredUsuarios.length === 0) && (
           <div className="p-8 text-center text-slate-500">No hay usuarios</div>
         )}
@@ -233,7 +270,7 @@ export function UsuariosPage() {
               type="text"
               value={formData.first_name}
               onChange={(e) => setFormData({ ...formData, first_name: e.target.value })}
-              className="w-full p-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="w-full p-3 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
               required
             />
           </div>
@@ -243,7 +280,7 @@ export function UsuariosPage() {
               type="text"
               value={formData.last_name}
               onChange={(e) => setFormData({ ...formData, last_name: e.target.value })}
-              className="w-full p-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="w-full p-3 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
               required
             />
           </div>
@@ -253,7 +290,7 @@ export function UsuariosPage() {
               type="email"
               value={formData.email}
               onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-              className="w-full p-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="w-full p-3 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
               required
             />
           </div>
@@ -262,7 +299,7 @@ export function UsuariosPage() {
             <select
               value={formData.rol}
               onChange={(e) => setFormData({ ...formData, rol: e.target.value as 'admin' | 'profesor' })}
-              className="w-full p-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="w-full p-3 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
             >
               <option value="profesor">Profesor</option>
               <option value="admin">Admin</option>
@@ -276,7 +313,7 @@ export function UsuariosPage() {
               type="date"
               value={formData.fecha_ingreso}
               onChange={(e) => setFormData({ ...formData, fecha_ingreso: e.target.value })}
-              className="w-full p-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="w-full p-3 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
           </div>
           <div>
@@ -287,7 +324,7 @@ export function UsuariosPage() {
               type="password"
               value={formData.password}
               onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-              className="w-full p-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="w-full p-3 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
               required={!editingUser}
               minLength={editingUser ? 0 : 8}
             />

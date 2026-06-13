@@ -5,12 +5,15 @@ from rest_framework.permissions import IsAuthenticated, BasePermission
 from rest_framework.pagination import PageNumberPagination
 from django.utils import timezone
 
-from .models import Usuario, Deportista, Tiempo, ConfigPago, PagoHistorial
+from .models import Usuario, Deportista, Representante, Tiempo, ConfigPago, PagoHistorial, Club, Asistencia
 from .serializers import (
     UsuarioSerializer, UsuarioCreateSerializer,
     DeportistaSerializer, DeportistaCreateSerializer,
+    RepresentanteCreateSerializer,
     TiempoSerializer, TiempoCreateSerializer,
-    ConfigPagoSerializer, PagoHistorialSerializer, PagoHistorialCreateSerializer
+    ConfigPagoSerializer, PagoHistorialSerializer, PagoHistorialCreateSerializer,
+    ClubSerializer, ClubCreateSerializer,
+    AsistenciaSerializer, AsistenciaCreateSerializer
 )
 
 
@@ -53,6 +56,36 @@ class UsuarioViewSet(viewsets.ModelViewSet):
         return Response(serializer.data)
 
 
+class ClubViewSet(viewsets.ModelViewSet):
+    queryset = Club.objects.all()
+    permission_classes = [IsAuthenticated]
+
+    def get_serializer_class(self):
+        if self.action in ['create', 'update', 'partial_update']:
+            return ClubCreateSerializer
+        return ClubSerializer
+
+    def get_permissions(self):
+        if self.action in ['create', 'update', 'partial_update', 'destroy']:
+            return [IsAdminUser()]
+        return [IsAuthenticated()]
+
+    def get_queryset(self):
+        queryset = Club.objects.all()
+        activo = self.request.query_params.get('activo')
+        if activo == 'true':
+            queryset = queryset.filter(activo=True)
+        elif activo == 'false':
+            queryset = queryset.filter(activo=False)
+        return queryset
+
+    @action(detail=False, methods=['get'])
+    def activos(self, request):
+        clubes = Club.objects.filter(activo=True).order_by('nombre')
+        serializer = ClubSerializer(clubes, many=True)
+        return Response(serializer.data)
+
+
 class DeportistaViewSet(viewsets.ModelViewSet):
     queryset = Deportista.objects.all()
     permission_classes = [IsAuthenticated]
@@ -84,8 +117,20 @@ class DeportistaViewSet(viewsets.ModelViewSet):
             queryset = queryset.filter(es_novato=True)
         elif es_novato == 'false':
             queryset = queryset.filter(es_novato=False)
+
+        club = self.request.query_params.get('club')
+        if club:
+            queryset = queryset.filter(club_id=club)
         
         return queryset
+
+    def perform_update(self, serializer):
+        representantes_data = self.request.data.get('representantes')
+        deportista = serializer.save()
+        if representantes_data is not None:
+            Representante.objects.filter(deportista=deportista).delete()
+            for rep_data in representantes_data:
+                Representante.objects.create(deportista=deportista, **rep_data)
 
     @action(detail=True, methods=['patch'])
     def toggle_activo(self, request, pk=None):
@@ -127,6 +172,51 @@ class DeportistaViewSet(viewsets.ModelViewSet):
         
         serializer = TiempoSerializer(tiempos, many=True)
         return Response(serializer.data)
+
+    @action(detail=True, methods=['get'], url_path='tiempos-estadisticas')
+    def tiempos_estadisticas(self, request, pk=None):
+        from django.db.models import Min, Max, Avg, Count
+        deportista = self.get_object()
+        tiempos = Tiempo.objects.filter(Deportista=deportista)
+
+        estilos = ['libre', 'espalda', 'mariposa', 'pecho']
+        resultado = {}
+
+        for estilo in estilos:
+            subset = tiempos.filter(estilo=estilo)
+            total = subset.count()
+            if total == 0:
+                resultado[estilo] = {
+                    'mejor_tiempo': None,
+                    'peor_tiempo': None,
+                    'promedio': None,
+                    'total_registros': 0,
+                    'ultimo_tiempo': None,
+                    'fecha_mejor_tiempo': None,
+                    'ultima_fecha': None,
+                }
+                continue
+
+            agg = subset.aggregate(
+                mejor=Min('tiempo_segundos'),
+                peor=Max('tiempo_segundos'),
+                promedio=Avg('tiempo_segundos'),
+            )
+
+            ultimo = subset.order_by('-fecha_registro').first()
+            mejor_registro = subset.order_by('tiempo_segundos').first()
+
+            resultado[estilo] = {
+                'mejor_tiempo': agg['mejor'],
+                'peor_tiempo': agg['peor'],
+                'promedio': round(agg['promedio'], 2) if agg['promedio'] else None,
+                'total_registros': total,
+                'ultimo_tiempo': ultimo.tiempo_segundos if ultimo else None,
+                'fecha_mejor_tiempo': mejor_registro.fecha_registro.isoformat() if mejor_registro else None,
+                'ultima_fecha': ultimo.fecha_registro.isoformat() if ultimo else None,
+            }
+
+        return Response(resultado)
 
     @action(detail=False, methods=['get'])
     def pagos_novatos(self, request):
@@ -181,6 +271,9 @@ class DeportistaViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=['get'], url_path='pagos_novatos_basico')
     def pagos_novatos_basico(self, request):
+        if request.user.rol != 'admin':
+            return Response({'error': 'No autorizado'}, status=status.HTTP_403_FORBIDDEN)
+
         novatos = Deportista.objects.filter(es_novato=True)
         
         data = []
@@ -297,3 +390,227 @@ class PagoHistorialViewSet(viewsets.ModelViewSet):
         pagos = PagoHistorial.objects.filter(Deportista_id=deportista_id).order_by('-fecha_pago')
         serializer = PagoHistorialSerializer(pagos, many=True)
         return Response(serializer.data)
+
+
+class AsistenciaViewSet(viewsets.ModelViewSet):
+    queryset = Asistencia.objects.all()
+    permission_classes = [IsAuthenticated]
+
+    def get_serializer_class(self):
+        if self.action in ['create', 'update', 'partial_update']:
+            return AsistenciaCreateSerializer
+        return AsistenciaSerializer
+
+    def get_permissions(self):
+        if self.action in ['destroy']:
+            return [IsAdminUser()]
+        return [IsAuthenticated()]
+
+    def get_queryset(self):
+        queryset = Asistencia.objects.select_related('deportista', 'registrado_por').all()
+
+        fecha = self.request.query_params.get('fecha')
+        if fecha:
+            queryset = queryset.filter(fecha=fecha)
+
+        deportista_id = self.request.query_params.get('deportista_id')
+        if deportista_id:
+            queryset = queryset.filter(deportista_id=deportista_id)
+
+        sesion = self.request.query_params.get('sesion')
+        if sesion:
+            queryset = queryset.filter(sesion=sesion)
+
+        fecha_desde = self.request.query_params.get('fecha_desde')
+        if fecha_desde:
+            queryset = queryset.filter(fecha__gte=fecha_desde)
+
+        fecha_hasta = self.request.query_params.get('fecha_hasta')
+        if fecha_hasta:
+            queryset = queryset.filter(fecha__lte=fecha_hasta)
+
+        return queryset
+
+    def perform_create(self, serializer):
+        serializer.save(registrado_por=self.request.user)
+
+    @action(detail=False, methods=['post'])
+    def registrar_lote(self, request):
+        fecha = request.data.get('fecha')
+        sesion = request.data.get('sesion', 'unic')
+        registros = request.data.get('registros', [])
+
+        if not fecha:
+            return Response({'error': 'fecha es requerida'}, status=status.HTTP_400_BAD_REQUEST)
+
+        from django.utils.dateparse import parse_date
+        parsed_fecha = parse_date(fecha)
+        if not parsed_fecha:
+            return Response({'error': 'formato de fecha invalido'}, status=status.HTTP_400_BAD_REQUEST)
+
+        creados = 0
+        for reg in registros:
+            deportista_id = reg.get('deportista')
+            presente = reg.get('presente', False)
+            observaciones = reg.get('observaciones', '')
+
+            if not deportista_id:
+                continue
+
+            obj, _ = Asistencia.objects.update_or_create(
+                deportista_id=deportista_id,
+                fecha=parsed_fecha,
+                sesion=sesion,
+                defaults={
+                    'presente': presente,
+                    'observaciones': observaciones,
+                    'registrado_por': request.user,
+                }
+            )
+            creados += 1
+
+        return Response({'success': True, 'registros_creados': creados})
+
+    @action(detail=False, methods=['get'])
+    def estadisticas(self, request):
+        deportista_id = request.query_params.get('deportista_id')
+        if not deportista_id:
+            return Response({'error': 'deportista_id requerido'}, status=status.HTTP_400_BAD_REQUEST)
+
+        sesion = request.query_params.get('sesion')
+        queryset = Asistencia.objects.filter(deportista_id=deportista_id)
+        if sesion:
+            queryset = queryset.filter(sesion=sesion)
+
+        total = queryset.count()
+        presentes = queryset.filter(presente=True).count()
+        ausentes = total - presentes
+        porcentaje = (presentes / total * 100) if total > 0 else 0
+
+        return Response({
+            'total': total,
+            'presentes': presentes,
+            'ausentes': ausentes,
+            'porcentaje': round(porcentaje, 1),
+        })
+
+    @action(detail=False, methods=['get'])
+    def por_club_fecha(self, request):
+        club_ids_param = request.query_params.get('club_id')
+        fecha_desde = request.query_params.get('fecha_desde')
+        fecha_hasta = request.query_params.get('fecha_hasta')
+        sesion = request.query_params.get('sesion')
+
+        if not club_ids_param:
+            return Response({'error': 'club_id requerido'}, status=status.HTTP_400_BAD_REQUEST)
+
+        club_ids = [int(cid.strip()) for cid in club_ids_param.split(',') if cid.strip().isdigit()]
+
+        from collections import OrderedDict
+
+        deportistas_ids = list(
+            Deportista.objects.filter(club_id__in=club_ids, activo=True).values_list('id', flat=True)
+        )
+
+        queryset = Asistencia.objects.filter(deportista_id__in=deportistas_ids)
+
+        if fecha_desde:
+            queryset = queryset.filter(fecha__gte=fecha_desde)
+        if fecha_hasta:
+            queryset = queryset.filter(fecha__lte=fecha_hasta)
+        if sesion:
+            queryset = queryset.filter(sesion=sesion)
+
+        registros_por_fecha = OrderedDict()
+        for a in queryset.select_related('deportista').order_by('-fecha', 'deportista__apellido'):
+            fecha_str = str(a.fecha)
+            if fecha_str not in registros_por_fecha:
+                registros_por_fecha[fecha_str] = {
+                    'fecha': fecha_str,
+                    'total': 0,
+                    'presentes': 0,
+                    'ausentes': 0,
+                    'porcentaje': 0,
+                    'detalles': [],
+                }
+            entry = registros_por_fecha[fecha_str]
+            entry['total'] += 1
+            if a.presente:
+                entry['presentes'] += 1
+            else:
+                entry['ausentes'] += 1
+            entry['detalles'].append({
+                'deportista_id': a.deportista_id,
+                'nombre': f"{a.deportista.nombre} {a.deportista.apellido}",
+                'presente': a.presente,
+                'sesion': a.sesion,
+                'observaciones': a.observaciones,
+                'fecha_registro': a.fecha_registro.isoformat() if a.fecha_registro else None,
+            })
+
+        for entry in registros_por_fecha.values():
+            if entry['total'] > 0:
+                entry['porcentaje'] = round(entry['presentes'] / entry['total'] * 100, 1)
+
+        return Response(list(registros_por_fecha.values()))
+
+    @action(detail=False, methods=['get'])
+    def resumen_semanal(self, request):
+        from datetime import date, timedelta
+        from django.db.models import Count, Q
+
+        today = date.today()
+        inicio_semana = today - timedelta(days=today.weekday())
+        fin_semana = inicio_semana + timedelta(days=6)
+
+        total_registros = Asistencia.objects.filter(
+            fecha__gte=inicio_semana,
+            fecha__lte=fin_semana,
+        ).count()
+
+        total_presentes = Asistencia.objects.filter(
+            fecha__gte=inicio_semana,
+            fecha__lte=fin_semana,
+            presente=True,
+        ).count()
+
+        porcentaje_semanal = (total_presentes / total_registros * 100) if total_registros > 0 else 0
+
+        clubes = Club.objects.filter(activo=True)
+        clubes_stats = []
+        for club in clubes:
+            deportistas_ids = list(
+                Deportista.objects.filter(club=club, activo=True).values_list('id', flat=True)
+            )
+            if not deportistas_ids:
+                continue
+            total = Asistencia.objects.filter(
+                deportista_id__in=deportistas_ids,
+                fecha__gte=inicio_semana,
+                fecha__lte=fin_semana,
+            ).count()
+            presentes = Asistencia.objects.filter(
+                deportista_id__in=deportistas_ids,
+                fecha__gte=inicio_semana,
+                fecha__lte=fin_semana,
+                presente=True,
+            ).count()
+            porcentaje = (presentes / total * 100) if total > 0 else 0
+            clubes_stats.append({
+                'club_id': club.id,
+                'club_nombre': club.nombre,
+                'total_registros': total,
+                'presentes': presentes,
+                'porcentaje': round(porcentaje, 1),
+            })
+
+        clubes_stats.sort(key=lambda x: x['porcentaje'], reverse=True)
+
+        return Response({
+            'semana_inicio': str(inicio_semana),
+            'semana_fin': str(fin_semana),
+            'total_registros': total_registros,
+            'total_presentes': total_presentes,
+            'porcentaje_semanal': round(porcentaje_semanal, 1),
+            'clubes': clubes_stats,
+        })

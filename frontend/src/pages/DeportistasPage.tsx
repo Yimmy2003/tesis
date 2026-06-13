@@ -1,15 +1,17 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { deportivoService } from '../services/api';
+import { deportivoService, clubService } from '../services/api';
 import { useAuth } from '../hooks/useAuth';
 import { useToast } from '../hooks/useToast';
+import { ConfirmModal } from '../components/ui/ConfirmModal';
 
 const categorias = ['6', '7', '8', '9', '10', '11', '12', '13-14', '15-17', '18-24', '25+', 'novato'];
 
 export function DeportistasPage() {
   const [categoria, setCategoria] = useState<string>('');
   const [filtroActivo, setFiltroActivo] = useState<string>('todos');
+  const [filtroClub, setFiltroClub] = useState<string>('');
   const [search, setSearch] = useState('');
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -33,15 +35,21 @@ export function DeportistasPage() {
   }>({ show: false, nombre: '', id: 0, activo: true, textoConfirmacion: '' });
 
   const { data: response, isLoading } = useQuery({
-    queryKey: ['deportistas', categoria, filtroActivo],
+    queryKey: ['deportistas', categoria, filtroActivo, filtroClub],
     queryFn: () => {
       const params: Record<string, string> = {};
       if (categoria === 'novato') params.es_novato = 'true';
       else if (categoria) params.categoria = categoria;
       if (filtroActivo === 'activos') params.activo = 'true';
       else if (filtroActivo === 'inactivos') params.activo = 'false';
+      if (filtroClub) params.club = filtroClub;
       return deportivoService.getAll(params).then((r) => r.data);
     },
+  });
+
+  const { data: clubes = [] } = useQuery({
+    queryKey: ['clubes', 'activos'],
+    queryFn: () => clubService.getActivos().then((r) => r.data),
   });
 
   const deportistas = (response as any)?.results || (response as any) || [];
@@ -122,14 +130,28 @@ export function DeportistasPage() {
             </option>
           ))}
         </select>
+        <select
+          value={filtroClub}
+          onChange={(e) => setFiltroClub(e.target.value)}
+          className="p-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+        >
+          <option value="">Todos los clubes</option>
+          {clubes.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.nombre}
+            </option>
+          ))}
+        </select>
       </div>
 
       <div className="bg-white rounded-lg shadow-sm border border-slate-200 overflow-x-auto">
-        <table className="w-full text-left min-w-[650px]">
+        <table className="w-full text-left min-w-[650px] hidden sm:table">
           <thead className="bg-slate-50">
             <tr>
               <th className="p-3 text-sm font-medium text-slate-600">Nombre</th>
+              <th className="p-3 text-sm font-medium text-slate-600">Club</th>
               <th className="p-3 text-sm font-medium text-slate-600">Categoría</th>
+              <th className="p-3 text-sm font-medium text-slate-600">Última Asistencia</th>
               <th className="p-3 text-sm font-medium text-slate-600">Estado</th>
               <th className="p-3 text-sm font-medium text-slate-600">Novato</th>
               <th className="p-3 text-sm font-medium text-slate-600">Acciones</th>
@@ -145,9 +167,40 @@ export function DeportistasPage() {
                   </div>
                 </td>
                 <td className="p-3">
+                  {d.club_info ? (
+                    <div className="flex items-center gap-2">
+                      {d.club_info.logo_url && (
+                        <img src={d.club_info.logo_url} alt="" className="w-6 h-6 rounded object-cover" />
+                      )}
+                      <span className="px-2 py-1 bg-blue-50 rounded text-sm text-blue-700">
+                        {d.club_info.nombre}
+                      </span>
+                    </div>
+                  ) : (
+                    <span className="text-slate-400 text-sm">—</span>
+                  )}
+                </td>
+                <td className="p-3">
                   <span className="px-2 py-1 bg-slate-100 rounded text-sm text-slate-700">
                     {d.categoria}
                   </span>
+                </td>
+                <td className="p-3">
+                  {d.ultima_asistencia ? (
+                    <div className="flex items-center gap-2">
+                      <span className={`w-2.5 h-2.5 rounded-full ${d.ultima_asistencia.presente ? 'bg-green-500' : 'bg-red-400'}`} />
+                      <div>
+                        <div className="text-sm text-slate-700">
+                          {new Date(d.ultima_asistencia.fecha + 'T12:00:00').toLocaleDateString('es-MX', { day: '2-digit', month: 'short' })}
+                        </div>
+                        <div className="text-xs text-slate-400">
+                          {d.ultima_asistencia.presente ? 'Presente' : 'Ausente'}
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    <span className="text-slate-400 text-sm">Sin registros</span>
+                  )}
                 </td>
                 <td className="p-3">
                   {d.activo ? (
@@ -160,17 +213,19 @@ export function DeportistasPage() {
                   {d.es_novato ? (
                     <span className="text-green-600 text-sm font-medium">✓ Novato</span>
                   ) : (
-                    <button
-                      onClick={() => setConfirmModal({
-                        show: true,
-                        nombre: `${d.nombre} ${d.apellido}`,
-                        id: d.id,
-                        textoConfirmacion: ''
-                      })}
-                      className="text-blue-600 text-sm hover:underline"
-                    >
-                      Hacer novato
-                    </button>
+                    isAdmin && (
+                      <button
+                        onClick={() => setConfirmModal({
+                          show: true,
+                          nombre: `${d.nombre} ${d.apellido}`,
+                          id: d.id,
+                          textoConfirmacion: ''
+                        })}
+                        className="text-blue-600 text-sm hover:underline"
+                      >
+                        Hacer novato
+                      </button>
+                    )
                   )}
                 </td>
                 <td className="p-3">
@@ -201,6 +256,86 @@ export function DeportistasPage() {
             ))}
           </tbody>
         </table>
+
+        <div className="sm:hidden divide-y divide-slate-100">
+          {filterDeportistas?.map((d: any) => (
+            <div key={d.id} className={`p-4 space-y-2 ${!d.activo ? 'opacity-60' : ''}`}>
+              <div className="flex items-start justify-between">
+                <div>
+                  <div className="font-medium text-slate-800">{d.nombre} {d.apellido}</div>
+                  <div className="text-xs text-slate-500">
+                    Inicio: {new Date(d.fecha_inicio_entrenamiento).toLocaleDateString()}
+                  </div>
+                </div>
+                <span className="px-2 py-1 bg-slate-100 rounded text-xs text-slate-700">
+                  {d.categoria}
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {d.club_info && (
+                  <span className="px-2 py-0.5 bg-blue-50 text-blue-700 rounded text-xs font-medium flex items-center gap-1">
+                    {d.club_info.logo_url && (
+                      <img src={d.club_info.logo_url} alt="" className="w-3.5 h-3.5 rounded object-cover" />
+                    )}
+                    {d.club_info.nombre}
+                  </span>
+                )}
+                {d.ultima_asistencia && (
+                  <span className={`px-2 py-0.5 rounded text-xs font-medium flex items-center gap-1 ${
+                    d.ultima_asistencia.presente ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-600'
+                  }`}>
+                    <span className={`w-1.5 h-1.5 rounded-full ${d.ultima_asistencia.presente ? 'bg-green-500' : 'bg-red-400'}`} />
+                    {new Date(d.ultima_asistencia.fecha + 'T12:00:00').toLocaleDateString('es-MX', { day: '2-digit', month: 'short' })}
+                  </span>
+                )}
+                {d.activo ? (
+                  <span className="px-2 py-0.5 bg-green-100 text-green-700 rounded text-xs font-medium">Activo</span>
+                ) : (
+                  <span className="px-2 py-0.5 bg-red-100 text-red-700 rounded text-xs font-medium">Inactivo</span>
+                )}
+                {d.es_novato && (
+                  <span className="text-green-600 text-xs font-medium">✓ Novato</span>
+                )}
+              </div>
+              <div className="flex flex-wrap gap-2 pt-1">
+                <button
+                  onClick={() => navigate(`/deportistas/${d.id}`)}
+                  className="text-blue-600 text-sm hover:underline"
+                >
+                  Ver más
+                </button>
+                {!d.es_novato && isAdmin && (
+                  <button
+                    onClick={() => setConfirmModal({
+                      show: true,
+                      nombre: `${d.nombre} ${d.apellido}`,
+                      id: d.id,
+                      textoConfirmacion: ''
+                    })}
+                    className="text-blue-600 text-sm hover:underline"
+                  >
+                    Hacer novato
+                  </button>
+                )}
+                {isAdmin && (
+                  <button
+                    onClick={() => setStatusModal({
+                      show: true,
+                      nombre: `${d.nombre} ${d.apellido}`,
+                      id: d.id,
+                      activo: d.activo,
+                      textoConfirmacion: ''
+                    })}
+                    className={`text-sm hover:underline ${d.activo ? 'text-red-600' : 'text-green-600'}`}
+                  >
+                    {d.activo ? 'Desactivar' : 'Reactivar'}
+                  </button>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+
         {(!filterDeportistas || filterDeportistas.length === 0) && (
           <div className="p-8 text-center text-slate-500">
             No hay deportistas registrados
@@ -208,107 +343,38 @@ export function DeportistasPage() {
         )}
       </div>
 
-      {confirmModal.show && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-lg p-6 w-full max-w-md">
-            <h2 className="text-xl font-bold text-red-700 mb-4">⚠️ Advertencia</h2>
-            <p className="text-slate-800 mb-2">
-              Estás a punto de marcar a <strong>{confirmModal.nombre}</strong> como novato.
-            </p>
-            <div className="p-3 bg-red-50 border border-red-200 rounded-lg mb-4">
-              <p className="text-sm text-red-700 font-medium">
-                Esta acción es <strong>permanente e irreversible</strong>.
-              </p>
-              <p className="text-sm text-red-600 mt-1">
-                Una vez que un deportista es designado novato, no podrá revertirse.
-              </p>
-            </div>
-            <p className="text-slate-600 mb-2 text-sm">
-              Escribe <strong>"confirmar"</strong> para continuar:
-            </p>
-            <input
-              type="text"
-              value={confirmModal.textoConfirmacion}
-              onChange={(e) => setConfirmModal({ ...confirmModal, textoConfirmacion: e.target.value })}
-              placeholder="Escribe confirmar"
-              className="w-full p-2 border rounded mb-4"
-            />
-            <div className="flex gap-2">
-              <button
-                onClick={() => setConfirmModal({ show: false, nombre: '', id: 0, textoConfirmacion: '' })}
-                className="flex-1 py-2 bg-slate-200 text-slate-700 rounded hover:bg-slate-300"
-              >
-                Cancelar
-              </button>
-              <button
-                onClick={() => {
-                  if (confirmModal.textoConfirmacion.toLowerCase() === 'confirmar') {
-                    setNovatoMutation.mutate({ id: confirmModal.id, action: 'asignar' });
-                    setConfirmModal({ show: false, nombre: '', id: 0, textoConfirmacion: '' });
-                  }
-                }}
-                disabled={confirmModal.textoConfirmacion.toLowerCase() !== 'confirmar'}
-                className="flex-1 py-2 bg-red-600 text-white rounded hover:bg-red-700 disabled:opacity-50"
-              >
-                {setNovatoMutation.isPending ? 'Procesando...' : 'Sí, hacer novato'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmModal
+        show={confirmModal.show}
+        onClose={() => setConfirmModal({ show: false, nombre: '', id: 0, textoConfirmacion: '' })}
+        onConfirm={() => {
+          setNovatoMutation.mutate({ id: confirmModal.id, action: 'asignar' });
+          setConfirmModal({ show: false, nombre: '', id: 0, textoConfirmacion: '' });
+        }}
+        title="⚠️ Advertencia"
+        message={`Estás a punto de marcar a ${confirmModal.nombre} como novato.`}
+        warningText="Esta acción es permanente e irreversible. Una vez que un deportista es designado novato, no podrá revertirse."
+        confirmLabel="Sí, hacer novato"
+        variant="danger"
+        isPending={setNovatoMutation.isPending}
+      />
 
-      {statusModal.show && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-lg p-6 w-full max-w-md">
-            <h2 className="text-xl font-bold mb-4 text-slate-800">
-              {statusModal.activo ? 'Desactivar Deportista' : 'Reactivar Deportista'}
-            </h2>
-            <p className="text-slate-600 mb-2">
-              {statusModal.activo ? (
-                <>¿Estás seguro que quieres desactivar a <strong>{statusModal.nombre}</strong>?</>
-              ) : (
-                <>¿Estás seguro que quieres reactivar a <strong>{statusModal.nombre}</strong>?</>
-              )}
-            </p>
-            <p className="text-sm text-slate-500 mb-4">
-              {statusModal.activo
-                ? 'Los deportistas inactivos no se muestran en la lista por defecto.'
-                : 'El deportista volverá a aparecer en la lista general.'}
-            </p>
-            <p className="text-slate-600 mb-2 text-sm">
-              Escribe <strong>"confirmar"</strong> para continuar:
-            </p>
-            <input
-              type="text"
-              value={statusModal.textoConfirmacion}
-              onChange={(e) => setStatusModal({ ...statusModal, textoConfirmacion: e.target.value })}
-              placeholder="Escribe confirmar"
-              className="w-full p-2 border rounded mb-4"
-            />
-            <div className="flex gap-2">
-              <button
-                onClick={() => setStatusModal({ show: false, nombre: '', id: 0, activo: true, textoConfirmacion: '' })}
-                className="flex-1 py-2 bg-slate-200 text-slate-700 rounded hover:bg-slate-300"
-              >
-                Cancelar
-              </button>
-              <button
-                onClick={() => {
-                  if (statusModal.textoConfirmacion.toLowerCase() === 'confirmar') {
-                    toggleActivoMutation.mutate(statusModal.id);
-                  }
-                }}
-                disabled={toggleActivoMutation.isPending || statusModal.textoConfirmacion.toLowerCase() !== 'confirmar'}
-                className={`flex-1 py-2 text-white rounded disabled:opacity-50 ${
-                  statusModal.activo ? 'bg-red-600 hover:bg-red-700' : 'bg-green-600 hover:bg-green-700'
-                }`}
-              >
-                {toggleActivoMutation.isPending ? 'Procesando...' : statusModal.activo ? 'Sí, desactivar' : 'Sí, reactivar'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmModal
+        show={statusModal.show}
+        onClose={() => setStatusModal({ show: false, nombre: '', id: 0, activo: true, textoConfirmacion: '' })}
+        onConfirm={() => toggleActivoMutation.mutate(statusModal.id)}
+        title={statusModal.activo ? 'Desactivar Deportista' : 'Reactivar Deportista'}
+        message={statusModal.activo
+          ? `¿Estás seguro que quieres desactivar a ${statusModal.nombre}?`
+          : `¿Estás seguro que quieres reactivar a ${statusModal.nombre}?`
+        }
+        warningText={statusModal.activo
+          ? 'Los deportistas inactivos no se muestran en la lista por defecto.'
+          : 'El deportista volverá a aparecer en la lista general.'
+        }
+        confirmLabel={statusModal.activo ? 'Sí, desactivar' : 'Sí, reactivar'}
+        variant="danger"
+        isPending={toggleActivoMutation.isPending}
+      />
     </div>
   );
 }

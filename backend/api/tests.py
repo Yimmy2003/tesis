@@ -64,7 +64,7 @@ class SerializerValidationTest(TestCase):
         from .serializers import TiempoCreateSerializer
         
         data = {
-            'deportista': 1,
+            'Deportista': 1,
             'estilo': 'libre',
             'tiempo_segundos': -5
         }
@@ -156,7 +156,7 @@ class TiempoAPITest(APITestCase):
 
     def test_registrar_tiempo(self):
         data = {
-            'deportista': self.deportista.id,
+            'Deportista': self.deportista.id,
             'estilo': 'libre',
             'tiempo_segundos': 45.5
         }
@@ -165,7 +165,7 @@ class TiempoAPITest(APITestCase):
 
     def test_tiempo_invalido(self):
         data = {
-            'deportista': self.deportista.id,
+            'Deportista': self.deportista.id,
             'estilo': 'libre',
             'tiempo_segundos': -10
         }

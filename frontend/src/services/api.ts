@@ -1,5 +1,5 @@
 import axios from 'axios';
-import type { LoginResponse, Usuario, Deportista, Tiempo, ConfigPago, PagoNovato, PagoHistorial } from '../types';
+import type { LoginResponse, Usuario, Deportista, Representante, Tiempo, ConfigPago, PagoNovato, PagoHistorial, Club, Asistencia, AsistenciaEstadisticas, AsistenciaHistorialDia, AsistenciaResumenSemanal } from '../types';
 
 const api = axios.create({
   baseURL: '/api',
@@ -44,17 +44,75 @@ export const usuarioService = {
 };
 
 export const deportivoService = {
-  getAll: (params?: { categoria?: string; es_novato?: boolean }) => {
+  getAll: (params?: { categoria?: string; es_novato?: boolean; activo?: string; club?: string }) => {
     const query = new URLSearchParams();
     if (params?.categoria) query.append('categoria', params.categoria);
     if (params?.es_novato !== undefined) query.append('es_novato', String(params.es_novato));
+    if (params?.activo) query.append('activo', params.activo);
+    if (params?.club) query.append('club', params.club);
     return api.get<{ results: Deportista[]; count: number } | Deportista[]>(`/deportistas/?${query.toString()}`);
   },
   getById: (id: number) => api.get<Deportista>(`/deportistas/${id}/`),
-  create: (data: { nombre: string; apellido: string; fecha_nacimiento: string }) =>
-    api.post<Deportista>('/deportistas/', data),
-  update: (id: number, data: Partial<Deportista>) =>
-    api.patch<Deportista>(`/deportistas/${id}/`, data),
+  create: (data: {
+    nombre: string;
+    apellido: string;
+    fecha_nacimiento: string;
+    direccion?: string;
+    tipo_sangre?: string;
+    email_contacto?: string;
+    telefono?: string;
+    foto?: File | null;
+    observaciones_medicas?: string;
+    representantes?: Representante[];
+    club?: number | null;
+  }) => {
+    const formData = new FormData();
+    formData.append('nombre', data.nombre);
+    formData.append('apellido', data.apellido);
+    formData.append('fecha_nacimiento', data.fecha_nacimiento);
+    if (data.direccion) formData.append('direccion', data.direccion);
+    if (data.tipo_sangre) formData.append('tipo_sangre', data.tipo_sangre);
+    if (data.email_contacto) formData.append('email_contacto', data.email_contacto);
+    if (data.telefono) formData.append('telefono', data.telefono);
+    if (data.observaciones_medicas) formData.append('observaciones_medicas', data.observaciones_medicas);
+    if (data.foto) formData.append('foto', data.foto);
+    if (data.club) formData.append('club', String(data.club));
+    if (data.representantes) {
+      data.representantes.forEach((rep, i) => {
+        Object.entries(rep).forEach(([key, value]) => {
+          if (value !== undefined && value !== null) {
+            formData.append(`representantes[${i}][${key}]`, String(value));
+          }
+        });
+      });
+    }
+    return api.post<Deportista>('/deportistas/', formData, { headers: { 'Content-Type': 'multipart/form-data' } });
+  },
+  update: (id: number, data: Partial<Deportista & { representantes?: Representante[]; foto?: File | null }>) => {
+    const formData = new FormData();
+    if (data.nombre !== undefined) formData.append('nombre', data.nombre);
+    if (data.apellido !== undefined) formData.append('apellido', data.apellido);
+    if (data.fecha_nacimiento !== undefined) formData.append('fecha_nacimiento', data.fecha_nacimiento);
+    if (data.direccion !== undefined) formData.append('direccion', data.direccion);
+    if (data.tipo_sangre !== undefined) formData.append('tipo_sangre', data.tipo_sangre);
+    if (data.email_contacto !== undefined) formData.append('email_contacto', data.email_contacto);
+    if (data.telefono !== undefined) formData.append('telefono', data.telefono);
+    if (data.observaciones_medicas !== undefined) formData.append('observaciones_medicas', data.observaciones_medicas);
+    if (data.foto instanceof File) formData.append('foto', data.foto);
+    if (data.club !== undefined) formData.append('club', data.club === null ? '' : String(data.club));
+    if (data.activo !== undefined) formData.append('activo', String(data.activo));
+    if (data.es_novato !== undefined) formData.append('es_novato', String(data.es_novato));
+    if (data.representantes) {
+      data.representantes.forEach((rep, i) => {
+        Object.entries(rep).forEach(([key, value]) => {
+          if (value !== undefined && value !== null) {
+            formData.append(`representantes[${i}][${key}]`, String(value));
+          }
+        });
+      });
+    }
+    return api.patch<Deportista>(`/deportistas/${id}/`, formData, { headers: { 'Content-Type': 'multipart/form-data' } });
+  },
   toggleActivo: (id: number) => api.patch<Deportista>(`/deportistas/${id}/toggle_activo/`),
   setNovato: (id: number, action: 'asignar' | 'quitar') =>
     api.patch<Deportista>(`/deportistas/${id}/novato/`, { action }),
@@ -62,6 +120,16 @@ export const deportivoService = {
     const query = estilo ? `?estilo=${estilo}` : '';
     return api.get<Tiempo[]>(`/deportistas/${id}/tiempos/${query}`);
   },
+  getTiemposEstadisticas: (id: number) =>
+    api.get<Record<string, {
+      mejor_tiempo: number | null;
+      peor_tiempo: number | null;
+      promedio: number | null;
+      total_registros: number;
+      ultimo_tiempo: number | null;
+      fecha_mejor_tiempo: string | null;
+      ultima_fecha: string | null;
+    }>>(`/deportistas/${id}/tiempos-estadisticas/`),
   getPagosNovatos: () => api.get<PagoNovato[]>('/deportistas/pagos_novatos/'),
   getPagosNovatosBasico: () =>
     api.get<{ id: number; nombre: string; fecha_entrada_novato: string; tiempo_en_novato: string }[]>(
@@ -80,7 +148,7 @@ export const deportivoService = {
 
 export const tiempoService = {
   getAll: () => api.get<Tiempo[]>('/tiempos/'),
-  create: (data: { Deportista: number; estilo: string; tiempo_segundos: number }) =>
+  create: (data: { Deportista: number; estilo: string; tiempo_segundos: number; distancia?: number | null }) =>
     api.post<Tiempo>('/tiempos/', data),
   getHistorial: (deportistaId: number) =>
     api.get<Tiempo[]>(`/tiempos/historial/?deportista_id=${deportistaId}`),
@@ -98,6 +166,87 @@ export const pagoHistorialService = {
     api.get<PagoHistorial[]>(`/pagos/por_deportista/?deportista_id=${deportistaId}`),
   create: (data: { Deportista: number; monto: number; metodo_pago?: string; notas?: string }) =>
     api.post<PagoHistorial>('/pagos/', data),
+};
+
+export const clubService = {
+  getAll: (params?: { activo?: string }) => {
+    const query = new URLSearchParams();
+    if (params?.activo) query.append('activo', params.activo);
+    return api.get<Club[]>(`/clubes/?${query.toString()}`);
+  },
+  getActivos: () => api.get<Club[]>('/clubes/activos/'),
+  getById: (id: number) => api.get<Club>(`/clubes/${id}/`),
+  create: (data: { nombre: string; descripcion?: string; direccion?: string; telefono?: string; email?: string; activo?: boolean; logo?: File | null }) => {
+    const formData = new FormData();
+    formData.append('nombre', data.nombre);
+    if (data.descripcion) formData.append('descripcion', data.descripcion);
+    if (data.direccion) formData.append('direccion', data.direccion);
+    if (data.telefono) formData.append('telefono', data.telefono);
+    if (data.email) formData.append('email', data.email);
+    formData.append('activo', String(data.activo ?? true));
+    if (data.logo) formData.append('logo', data.logo);
+    return api.post<Club>('/clubes/', formData, { headers: { 'Content-Type': 'multipart/form-data' } });
+  },
+  update: (id: number, data: { nombre?: string; descripcion?: string; direccion?: string; telefono?: string; email?: string; activo?: boolean; logo?: File | null }) => {
+    const formData = new FormData();
+    if (data.nombre !== undefined) formData.append('nombre', data.nombre);
+    if (data.descripcion !== undefined) formData.append('descripcion', data.descripcion);
+    if (data.direccion !== undefined) formData.append('direccion', data.direccion);
+    if (data.telefono !== undefined) formData.append('telefono', data.telefono);
+    if (data.email !== undefined) formData.append('email', data.email);
+    if (data.activo !== undefined) formData.append('activo', String(data.activo));
+    if (data.logo) formData.append('logo', data.logo);
+    return api.patch<Club>(`/clubes/${id}/`, formData, { headers: { 'Content-Type': 'multipart/form-data' } });
+  },
+  delete: (id: number) => api.delete(`/clubes/${id}/`),
+};
+
+export const cartaService = {
+  generatePdf: async (data: import('../types').CartaJustificacionData) => {
+    const html2pdf = (await import('html2pdf.js')).default;
+    const element = document.getElementById('carta-preview');
+    if (!element) throw new Error('No se encontró la vista previa de la carta');
+
+    const opt = {
+      margin: 2,
+      filename: `carta_justificacion_${data.deportista.apellido}_${data.deportista.nombre}.pdf`,
+      image: { type: 'jpeg' as const, quality: 0.98 },
+      html2canvas: { scale: 2, useCORS: true },
+      jsPDF: { unit: 'cm', format: 'letter' as const, orientation: 'portrait' as const },
+    };
+
+    return html2pdf().set(opt).from(element).save();
+  },
+};
+
+export const asistenciaService = {
+  getAll: (params?: { fecha?: string; deportista_id?: string; sesion?: string; fecha_desde?: string; fecha_hasta?: string }) => {
+    const query = new URLSearchParams();
+    if (params?.fecha) query.append('fecha', params.fecha);
+    if (params?.deportista_id) query.append('deportista_id', params.deportista_id);
+    if (params?.sesion) query.append('sesion', params.sesion);
+    if (params?.fecha_desde) query.append('fecha_desde', params.fecha_desde);
+    if (params?.fecha_hasta) query.append('fecha_hasta', params.fecha_hasta);
+    return api.get<Asistencia[]>(`/asistencias/?${query.toString()}`);
+  },
+  create: (data: { deportista: number; fecha: string; sesion?: string; presente: boolean; observaciones?: string }) =>
+    api.post<Asistencia>('/asistencias/', data),
+  registrarLote: (fecha: string, sesion: string, registros: { deportista: number; presente: boolean; observaciones?: string }[]) =>
+    api.post<{ success: boolean; registros_creados: number }>('/asistencias/registrar_lote/', { fecha, sesion, registros }),
+  getEstadisticas: (deportistaId: number, sesion?: string) => {
+    const params = new URLSearchParams({ deportista_id: String(deportistaId) });
+    if (sesion) params.append('sesion', sesion);
+    return api.get<AsistenciaEstadisticas>(`/asistencias/estadisticas/?${params.toString()}`);
+  },
+  getPorClubFecha: (clubIds: number[], fechaDesde?: string, fechaHasta?: string, sesion?: string) => {
+    const params = new URLSearchParams({ club_id: clubIds.join(',') });
+    if (fechaDesde) params.append('fecha_desde', fechaDesde);
+    if (fechaHasta) params.append('fecha_hasta', fechaHasta);
+    if (sesion) params.append('sesion', sesion);
+    return api.get<AsistenciaHistorialDia[]>(`/asistencias/por_club_fecha/?${params.toString()}`);
+  },
+  getResumenSemanal: () =>
+    api.get<AsistenciaResumenSemanal>('/asistencias/resumen_semanal/'),
 };
 
 export default api;

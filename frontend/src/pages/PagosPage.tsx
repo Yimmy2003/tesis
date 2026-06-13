@@ -135,12 +135,12 @@ export function PagosPage() {
           placeholder="Buscar deportista..."
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          className="w-full pl-10 p-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+          className="w-full pl-10 p-3 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
         />
       </div>
 
       <div className="bg-white rounded-lg shadow-sm border border-slate-200 overflow-x-auto">
-        <table className="w-full text-left min-w-[600px]">
+        <table className="w-full text-left min-w-[600px] hidden sm:table">
           <thead className="bg-slate-50">
             <tr>
               <th className="p-3 text-sm font-medium text-slate-600">Nombre</th>
@@ -203,6 +203,59 @@ export function PagosPage() {
             ))}
           </tbody>
         </table>
+
+        <div className="sm:hidden divide-y divide-slate-100">
+          {filtered.map((d) => (
+            <div key={d.id} className="p-4 space-y-2">
+              <div className="flex items-start justify-between">
+                <div>
+                  <div className="font-medium text-slate-800">{d.nombre} {d.apellido}</div>
+                  {d.es_novato && <span className="text-xs text-green-600">Novato</span>}
+                </div>
+                {d.estado_pago ? (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-green-100 text-green-700 rounded text-xs font-medium">
+                    <Icon name="check" className="w-3 h-3" />
+                    Pagado
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-red-100 text-red-700 rounded text-xs font-medium">
+                    <Icon name="warning" className="w-3 h-3" />
+                    Moroso
+                  </span>
+                )}
+              </div>
+              {d.ultimo_pago_fecha && (
+                <div className="text-xs text-slate-500">
+                  Último pago: {new Date(d.ultimo_pago_fecha).toLocaleDateString()} - ${d.ultimo_pago_monto}
+                </div>
+              )}
+              <div className="flex flex-wrap gap-2 pt-1">
+                <button
+                  onClick={() =>
+                    setPagoModal({
+                      show: true, id: d.id, nombre: `${d.nombre} ${d.apellido}`,
+                      monto: config?.monto_mensual || 0, metodo: 'efectivo',
+                      numeroComprobante: '', comprobanteImagen: null,
+                    })
+                  }
+                  disabled={registrarPagoMutation.isPending}
+                  className="flex items-center gap-1.5 px-3 py-2 bg-blue-600 text-white rounded text-sm hover:bg-blue-700 disabled:opacity-50 transition-colors"
+                >
+                  <Icon name="money" className="w-4 h-4" />
+                  {d.estado_pago ? 'Pagar de nuevo' : 'Registrar Pago'}
+                </button>
+                <button
+                  onClick={() => setHistorialDeportistaId(d.id)}
+                  className="flex items-center gap-1.5 px-3 py-2 bg-slate-100 text-slate-700 rounded text-sm hover:bg-slate-200 transition-colors"
+                >
+                  <Icon name="history" className="w-4 h-4" />
+                  Historial
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+
         {filtered.length === 0 && (
           <div className="p-8 text-center text-slate-500">
             {search ? 'No hay resultados' : 'No hay deportistas registrados'}
@@ -294,7 +347,7 @@ export function PagosPage() {
               min="0"
               value={pagoModal.monto}
               onChange={(e) => setPagoModal({ ...pagoModal, monto: parseFloat(e.target.value) || 0 })}
-              className="w-full p-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="w-full p-3 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
           </div>
 
@@ -306,7 +359,7 @@ export function PagosPage() {
                 ...pagoModal, metodo: e.target.value as 'efectivo' | 'transferencia',
                 numeroComprobante: '', comprobanteImagen: null,
               })}
-              className="w-full p-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="w-full p-3 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
             >
               {METODOS_PAGO.map((m) => (
                 <option key={m} value={m}>
@@ -330,7 +383,7 @@ export function PagosPage() {
                   type="text"
                   value={pagoModal.numeroComprobante}
                   onChange={(e) => setPagoModal({ ...pagoModal, numeroComprobante: e.target.value })}
-                  className="w-full p-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-full p-3 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
                   placeholder="Ej: REF-123456"
                 />
               </div>

@@ -1,6 +1,8 @@
 import { Link } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../hooks/useAuth';
 import { Icon, type IconName } from '../components/ui/Icon';
+import { asistenciaService } from '../services/api';
 
 interface CardItem {
   title: string;
@@ -13,6 +15,11 @@ interface CardItem {
 export function DashboardPage() {
   const { user } = useAuth();
   const isAdmin = user?.rol === 'admin';
+
+  const { data: resumenSemanal } = useQuery({
+    queryKey: ['asistencias', 'resumen_semanal'],
+    queryFn: () => asistenciaService.getResumenSemanal().then((r) => r.data),
+  });
 
   const cards: CardItem[] = [
     {
@@ -80,12 +87,65 @@ export function DashboardPage() {
             to={card.link}
             className="p-6 bg-white rounded-lg shadow-sm border border-slate-200 hover:shadow-md hover:border-blue-300 transition-all"
           >
-            <div className="text-3xl mb-2">{card.icon}</div>
+            <div className="inline-flex p-2 rounded-lg bg-blue-50 bg-opacity-10 mb-3">
+              <Icon name={card.icon} className="w-6 h-6 text-blue-500" />
+            </div>
             <h3 className="text-lg font-semibold text-slate-800">{card.title}</h3>
             <p className="text-slate-500 text-sm">{card.desc}</p>
           </Link>
         ))}
       </div>
+
+      {/* Asistencia semanal */}
+      {resumenSemanal && resumenSemanal.total_registros > 0 && (
+        <div className="bg-white p-5 rounded-lg shadow-sm border border-slate-200">
+          <div className="flex items-center gap-2 mb-4">
+            <Icon name="calendar" className="w-5 h-5 text-blue-500" />
+            <h3 className="font-semibold text-slate-800">Asistencia de la semana</h3>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4">
+            <div className="p-3 bg-slate-50 rounded text-center">
+              <div className="text-2xl font-bold text-slate-800">{resumenSemanal.total_registros}</div>
+              <div className="text-xs text-slate-500">Registros</div>
+            </div>
+            <div className="p-3 bg-green-50 rounded text-center">
+              <div className="text-2xl font-bold text-green-600">{resumenSemanal.total_presentes}</div>
+              <div className="text-xs text-slate-500">Presentes</div>
+            </div>
+            <div className="p-3 bg-red-50 rounded text-center">
+              <div className="text-2xl font-bold text-red-600">{resumenSemanal.total_registros - resumenSemanal.total_presentes}</div>
+              <div className="text-xs text-slate-500">Ausentes</div>
+            </div>
+            <div className="p-3 bg-blue-50 rounded text-center">
+              <div className="text-2xl font-bold text-blue-600">{resumenSemanal.porcentaje_semanal}%</div>
+              <div className="text-xs text-slate-500">Asistencia</div>
+            </div>
+          </div>
+
+          {resumenSemanal.clubes.length > 0 && (
+            <div>
+              <h4 className="text-sm font-medium text-slate-600 mb-2">Por club</h4>
+              <div className="space-y-2">
+                {resumenSemanal.clubes.map((club) => (
+                  <div key={club.club_id} className="flex items-center gap-3 text-sm">
+                    <span className="font-medium text-slate-700 truncate min-w-0 flex-1">{club.club_nombre}</span>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="text-xs text-slate-500">{club.presentes}/{club.total_registros}</span>
+                      <span className={`font-semibold ${
+                        club.porcentaje >= 80 ? 'text-green-600' :
+                        club.porcentaje >= 50 ? 'text-yellow-600' : 'text-red-600'
+                      }`}>
+                        {club.porcentaje}%
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {isAdmin && (
         <>

@@ -14,6 +14,10 @@ const navItems: NavItem[] = [
   { label: 'Dashboard', path: '/', icon: 'dashboard' },
   { label: 'Deportistas', path: '/deportistas', icon: 'swimmer' },
   { label: 'Registrar Tiempos', path: '/tiempos', icon: 'timer' },
+  { label: 'Asistencia', path: '/asistencia', icon: 'calendar' },
+  { label: 'Historial Asistencia', path: '/asistencia/historial', icon: 'history' },
+  { label: 'Cartas', path: '/cartas', icon: 'document' },
+  { label: 'Clubes', path: '/clubes', icon: 'bank', adminOnly: true },
   { label: 'Pagos', path: '/pagos', icon: 'payment', adminOnly: true },
   { label: 'Usuarios', path: '/usuarios', icon: 'users' },
   { label: 'Agregar Profesor', path: '/agregar-profesor', icon: 'add-user', adminOnly: true },
@@ -38,7 +42,7 @@ export function Layout({ children }: { children: ReactNode }) {
           <h1 className="text-xl font-bold">AquaTrack</h1>
           <p className="text-xs text-slate-400 mt-1 capitalize">{user?.rol}</p>
         </div>
-        <button onClick={() => setMenuOpen(false)} className="text-white p-1 rounded hover:bg-slate-700 md:hidden">
+        <button onClick={() => setMenuOpen(false)} className="text-white p-2.5 rounded hover:bg-slate-700 md:hidden">
           <Icon name="close" className="w-5 h-5" />
         </button>
       </div>
@@ -72,8 +76,8 @@ export function Layout({ children }: { children: ReactNode }) {
 
   return (
     <div className="min-h-screen bg-slate-100 flex flex-col">
-      <div className="flex items-center justify-between bg-slate-800 text-white px-4 py-3 md:hidden shrink-0">
-        <button onClick={() => setMenuOpen(!menuOpen)} className="p-1 rounded hover:bg-slate-700" aria-label="Menú">
+      <div className="flex items-center justify-between bg-slate-800 text-white px-4 py-3 md:hidden shrink-0" style={{ paddingTop: 'max(0.75rem, env(safe-area-inset-top))' }}>
+        <button onClick={() => setMenuOpen(!menuOpen)} className="p-2.5 rounded hover:bg-slate-700" aria-label="Menú">
           <Icon name="menu" className="w-6 h-6" />
         </button>
         <h1 className="text-lg font-bold">AquaTrack</h1>
@@ -87,7 +91,7 @@ export function Layout({ children }: { children: ReactNode }) {
 
         {menuOpen && (
           <div className="fixed inset-0 z-50 md:hidden" onClick={() => setMenuOpen(false)}>
-            <aside className="w-64 bg-slate-800 text-white flex flex-col h-full" onClick={(e) => e.stopPropagation()}>
+            <aside className="w-64 bg-slate-800 text-white flex flex-col h-full animate-slide-in-left" onClick={(e) => e.stopPropagation()}>
               {navContent}
             </aside>
           </div>
