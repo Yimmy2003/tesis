@@ -188,6 +188,10 @@ class DeportistaViewSet(viewsets.ModelViewSet):
         representantes_data = self.request.data.get('representantes')
         deportista = serializer.save()
         if representantes_data is not None:
+            from .serializers import RepresentanteCreateSerializer
+            for rep_data in representantes_data:
+                rep_serializer = RepresentanteCreateSerializer(data=rep_data)
+                rep_serializer.is_valid(raise_exception=True)
             with transaction.atomic():
                 Representante.objects.filter(deportista=deportista).delete()
                 for rep_data in representantes_data:
