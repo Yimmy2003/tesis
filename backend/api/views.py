@@ -28,11 +28,6 @@ class IsAdminUser(BasePermission):
         return request.user.is_authenticated and request.user.rol == 'admin'
 
 
-class IsProfesorOrAdmin(IsAuthenticated):
-    def has_object_permission(self, request, view, obj):
-        return True
-
-
 class UsuarioViewSet(viewsets.ModelViewSet):
     queryset = Usuario.objects.filter(rol='profesor')
     permission_classes = [IsAuthenticated]
