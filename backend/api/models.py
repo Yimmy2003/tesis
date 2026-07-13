@@ -204,3 +204,150 @@ class Asistencia(models.Model):
     def __str__(self):
         estado = 'Presente' if self.presente else 'Ausente'
         return f"{self.deportista} - {self.fecha} ({estado})"
+
+
+class Socio(models.Model):
+    class Estado(models.TextChoices):
+        ACTIVO = 'ACTIVO', 'Activo'
+        INACTIVO = 'INACTIVO', 'Inactivo'
+        SUSPENDIDO = 'SUSPENDIDO', 'Suspendido'
+        RETIRADO = 'RETIRADO', 'Retirado'
+
+    nombre = models.CharField(max_length=100)
+    apellido = models.CharField(max_length=100)
+    fecha_nacimiento = models.DateField()
+    numero_documento = models.CharField(max_length=30, unique=True)
+    email = models.EmailField(blank=True, default='')
+    telefono = models.CharField(max_length=20, blank=True, default='')
+    direccion = models.TextField(blank=True, default='')
+    estado = models.CharField(max_length=15, choices=Estado.choices, default=Estado.ACTIVO)
+    motivo_retiro = models.TextField(blank=True, default='')
+    fecha_registro = models.DateTimeField(auto_now_add=True)
+    registrado_por = models.ForeignKey(Usuario, on_delete=models.SET_NULL, null=True, blank=True)
+
+    class Meta:
+        verbose_name = 'Socio'
+        verbose_name_plural = 'Socios'
+        ordering = ['apellido', 'nombre']
+
+    def __str__(self):
+        return f"{self.nombre} {self.apellido}"
+
+
+class PertenenciaSocioClub(models.Model):
+    class Estado(models.TextChoices):
+        ACTIVO = 'ACTIVO', 'Activo'
+        INACTIVO = 'INACTIVO', 'Inactivo'
+        SUSPENDIDO = 'SUSPENDIDO', 'Suspendido'
+        RETIRADO = 'RETIRADO', 'Retirado'
+
+    socio = models.ForeignKey(Socio, on_delete=models.CASCADE, related_name='pertenencias')
+    club = models.ForeignKey(Club, on_delete=models.CASCADE, related_name='socios_pertenencia')
+    estado = models.CharField(max_length=15, choices=Estado.choices, default=Estado.ACTIVO)
+    fecha_inicio = models.DateField(auto_now_add=True)
+    fecha_fin = models.DateField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = 'Pertenencia Socio-Club'
+        verbose_name_plural = 'Pertenencias Socio-Club'
+        unique_together = ('socio', 'club')
+
+    def __str__(self):
+        return f"{self.socio} - {self.club}"
+
+
+class SocioDeportista(models.Model):
+    class TipoResponsabilidad(models.TextChoices):
+        PROPIO = 'PROPIO', 'Él mismo es el deportista'
+        PADRE = 'PADRE', 'Padre'
+        MADRE = 'MADRE', 'Madre'
+        ABUELO = 'ABUELO', 'Abuelo/a'
+        TUTOR = 'TUTOR', 'Tutor Legal'
+        OTRO = 'OTRO', 'Otro Representante Autorizado'
+
+    socio = models.ForeignKey(PertenenciaSocioClub, on_delete=models.CASCADE, related_name='deportistas_asociados')
+    deportista = models.ForeignKey(Deportista, on_delete=models.CASCADE, related_name='socios_responsables')
+    tipo_responsabilidad = models.CharField(max_length=15, choices=TipoResponsabilidad.choices)
+    es_responsable_principal = models.BooleanField(default=False)
+    fecha_asociacion = models.DateField(auto_now_add=True)
+    activo = models.BooleanField(default=True)
+
+    class Meta:
+        verbose_name = 'Socio - Deportista'
+        verbose_name_plural = 'Socios - Deportistas'
+        unique_together = ('socio', 'deportista')
+
+    def __str__(self):
+        return f"{self.socio} -> {self.deportista}"
+
+
+class Competencia(models.Model):
+    class Tipo(models.TextChoices):
+        LOCAL = 'LOCAL', 'Local'
+        REGIONAL = 'REGIONAL', 'Regional'
+        NACIONAL = 'NACIONAL', 'Nacional'
+        INTERNACIONAL = 'INTERNACIONAL', 'Internacional'
+
+    class Estado(models.TextChoices):
+        PROXIMA = 'PROXIMA', 'Próxima'
+        EN_CURSO = 'EN_CURSO', 'En Curso'
+        FINALIZADA = 'FINALIZADA', 'Finalizada'
+        CANCELADA = 'CANCELADA', 'Cancelada'
+
+    nombre = models.CharField(max_length=200)
+    descripcion = models.TextField(blank=True, default='')
+    tipo = models.CharField(max_length=20, choices=Tipo.choices)
+    fecha_inicio = models.DateField()
+    fecha_fin = models.DateField()
+    fecha_limite_inscripcion = models.DateField(null=True, blank=True)
+    lugar = models.CharField(max_length=200, blank=True, default='')
+    piscina = models.CharField(max_length=100, blank=True, default='', help_text='Ej: 25m, 50m')
+    estado = models.CharField(max_length=15, choices=Estado.choices, default=Estado.PROXIMA)
+    club_organizador = models.ForeignKey(Club, on_delete=models.SET_NULL, null=True, blank=True, related_name='competencias_organizadas')
+    creado_por = models.ForeignKey(Usuario, on_delete=models.SET_NULL, null=True, blank=True)
+    fecha_creacion = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'Competencia'
+        verbose_name_plural = 'Competencias'
+        ordering = ['-fecha_inicio']
+
+    def __str__(self):
+        return self.nombre
+
+
+class ParticipacionCompetencia(models.Model):
+    class Eliminatoria(models.TextChoices):
+        PRELIMINAR = 'preliminar', 'Preliminar'
+        SEMIFINAL = 'semifinal', 'Semifinal'
+        FINAL = 'final', 'Final'
+
+    competencia = models.ForeignKey(Competencia, on_delete=models.CASCADE, related_name='participaciones')
+    deportista = models.ForeignKey(Deportista, on_delete=models.CASCADE, related_name='participaciones')
+    prueba = models.CharField(max_length=100, help_text='Ej: 100m libre, 200m espalda')
+    class EstiloCompetencia(models.TextChoices):
+        LIBRE = 'libre', 'Libre'
+        ESPALDA = 'espalda', 'Espalda'
+        MARIPOSA = 'mariposa', 'Mariposa'
+        PECHO = 'pecho', 'Pecho'
+        COMBINADO = 'combinado', 'Combinado'
+
+    estilo = models.CharField(max_length=20, choices=EstiloCompetencia.choices)
+    distancia = models.PositiveIntegerField(help_text='Distancia en metros')
+    tiempo_segundos = models.FloatField(null=True, blank=True)
+    posicion = models.PositiveIntegerField(null=True, blank=True)
+    eliminatoria = models.CharField(max_length=15, choices=Eliminatoria.choices, default=Eliminatoria.PRELIMINAR)
+    completado = models.BooleanField(default=False)
+    descalificado = models.BooleanField(default=False)
+    motivo_descalificacion = models.TextField(blank=True, default='')
+    registrado_por = models.ForeignKey(Usuario, on_delete=models.SET_NULL, null=True, blank=True)
+    fecha_registro = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'Participación en Competencia'
+        verbose_name_plural = 'Participaciones en Competencias'
+        ordering = ['competencia', 'deportista', 'prueba']
+        unique_together = ('competencia', 'deportista', 'prueba', 'eliminatoria')
+
+    def __str__(self):
+        return f"{self.deportista} - {self.prueba} ({self.competencia})"

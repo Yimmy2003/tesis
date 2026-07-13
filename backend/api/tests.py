@@ -34,6 +34,7 @@ class UsuarioModelTest(TestCase):
             email='admin@test.com',
             password='admin123',
             rol='admin',
+            is_staff=True,
             first_name='Admin',
             last_name='Test'
         )
