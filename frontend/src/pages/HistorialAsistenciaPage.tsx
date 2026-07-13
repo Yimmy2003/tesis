@@ -2,7 +2,6 @@ import { useState, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { asistenciaService, clubService } from '../services/api';
 import { downloadCSV } from '../utils/csv';
-import type { AsistenciaHistorialDia } from '../types';
 
 const sesiones = [
   { value: '', label: 'Todas' },

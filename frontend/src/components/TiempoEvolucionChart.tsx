@@ -74,7 +74,7 @@ export function TiempoEvolucionChart({ tiempos }: TiempoEvolucionChartProps) {
             />
             <Tooltip
               contentStyle={{ borderRadius: '8px', border: '1px solid #e2e8f0', fontSize: '13px' }}
-              formatter={(value: number, name: string) => [`${value?.toFixed(2)}s`, estiloLabels[name] || name]}
+              formatter={(value: unknown, name: unknown) => [`${Number(value ?? 0).toFixed(2)}s`, estiloLabels[String(name)] || String(name)]}
             />
             <Legend
               formatter={(value: string) => estiloLabels[value] || value}

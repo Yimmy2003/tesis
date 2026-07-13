@@ -228,7 +228,6 @@ export function TiemposPage() {
       ) : (
         <ManualForm
           deportistaId={deportistaId}
-          estilo={estilo}
           isPending={createMutation.isPending}
           onSubmit={handleManualSubmit}
         />
@@ -239,12 +238,10 @@ export function TiemposPage() {
 
 function ManualForm({
   deportistaId,
-  estilo,
   isPending,
   onSubmit,
 }: {
   deportistaId: number;
-  estilo: string;
   isPending: boolean;
   onSubmit: (e: React.FormEvent) => void;
 }) {

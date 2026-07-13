@@ -148,7 +148,7 @@ export function DeportistaFormPage() {
     e.preventDefault();
     if (!validate()) return;
 
-    const tipoRep = esMenor ? 'legal' : 'emergencia';
+    const tipoRep: 'legal' | 'emergencia' = esMenor ? 'legal' : 'emergencia';
     const reps = representantes.map((r, i) => ({
       ...r,
       tipo: tipoRep,

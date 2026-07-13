@@ -20,9 +20,7 @@ export function DeportistaDetailPage() {
   const isAdmin = user?.rol === 'admin';
   const { addToast } = useToast();
   const [showNovatoConfirm, setShowNovatoConfirm] = useState(false);
-  const [novatoConfirmText, setNovatoConfirmText] = useState('');
   const [showStatusConfirm, setShowStatusConfirm] = useState(false);
-  const [statusConfirmText, setStatusConfirmText] = useState('');
   const [showPhotoModal, setShowPhotoModal] = useState(false);
 
   const { data: deportista } = useQuery({
@@ -52,7 +50,6 @@ export function DeportistaDetailPage() {
       queryClient.invalidateQueries({ queryKey: ['deportista'] });
       queryClient.invalidateQueries({ queryKey: ['deportistas'] });
       setShowNovatoConfirm(false);
-      setNovatoConfirmText('');
       addToast('Deportista marcado como novato', 'success');
     },
   });
@@ -63,7 +60,6 @@ export function DeportistaDetailPage() {
       queryClient.invalidateQueries({ queryKey: ['deportista'] });
       queryClient.invalidateQueries({ queryKey: ['deportistas'] });
       setShowStatusConfirm(false);
-      setStatusConfirmText('');
       const nuevoEstado = res.data.activo;
       addToast(
         nuevoEstado ? 'Deportista reactivado' : 'Deportista desactivado',
@@ -394,7 +390,7 @@ export function DeportistaDetailPage() {
 
       <ConfirmModal
         show={showNovatoConfirm}
-        onClose={() => { setShowNovatoConfirm(false); setNovatoConfirmText(''); }}
+        onClose={() => setShowNovatoConfirm(false)}
         onConfirm={() => setNovatoMutation.mutate()}
         title="⚠️ Advertencia"
         message={`Estás a punto de marcar a ${deportista.nombre} ${deportista.apellido} como novato.`}
@@ -406,7 +402,7 @@ export function DeportistaDetailPage() {
 
       <ConfirmModal
         show={showStatusConfirm}
-        onClose={() => { setShowStatusConfirm(false); setStatusConfirmText(''); }}
+        onClose={() => setShowStatusConfirm(false)}
         onConfirm={() => toggleActivoMutation.mutate()}
         title={deportista.activo ? 'Desactivar Deportista' : 'Reactivar Deportista'}
         message={deportista.activo

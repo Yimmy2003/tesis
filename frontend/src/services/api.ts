@@ -88,7 +88,7 @@ export const deportivoService = {
     }
     return api.post<Deportista>('/deportistas/', formData, { headers: { 'Content-Type': 'multipart/form-data' } });
   },
-  update: (id: number, data: Partial<Deportista & { representantes?: Representante[]; foto?: File | null }>) => {
+  update: (id: number, data: Omit<Partial<Deportista>, 'foto'> & { representantes?: Representante[]; foto?: File | null }) => {
     const formData = new FormData();
     if (data.nombre !== undefined) formData.append('nombre', data.nombre);
     if (data.apellido !== undefined) formData.append('apellido', data.apellido);
