@@ -2,7 +2,7 @@
 
 ## Descripción del Proyecto
 
-Sistema web para la gestión de deportistas de alto rendimiento en la disciplina de natación. Permite administrar usuarios, deportistas, tiempos, categorías y pagos mensuales con autenticación JWT y roles de acceso.
+Sistema web para la gestión de deportistas de alto rendimiento en la disciplina de natación. Permite administrar usuarios, deportistas, clubes, socios, competencias, tiempos, asistencia, cartas de justificación y pagos mensuales con autenticación JWT y roles de acceso.
 
 ---
 
@@ -14,6 +14,8 @@ Sistema web para la gestión de deportistas de alto rendimiento en la disciplina
 - **Base de Datos**: SQLite (desarrollo) / MySQL (producción)
 - **Autenticación**: JWT (djangorestframework-simplejwt)
 - **CORS**: django-cors-headers
+- **Rate Limiting**: django-ratelimit
+- **Imágenes**: Pillow
 
 ### Frontend
 - **Framework**: React 19 con TypeScript
@@ -21,6 +23,8 @@ Sistema web para la gestión de deportistas de alto rendimiento en la disciplina
 - **Estado y caching**: TanStack React Query 5
 - **HTTP Client**: Axios
 - **Routing**: React Router DOM 7
+- **Charts**: Recharts
+- **PDF**: html2pdf.js
 - **Build**: Vite 8
 
 ---
@@ -34,65 +38,61 @@ Sistema web para la gestión de deportistas de alto rendimiento en la disciplina
 │   ├── manage.py
 │   ├── requirements.txt
 │   ├── .env                     # Variables de entorno (SECRET_KEY, DEBUG, ALLOWED_HOSTS)
+│   ├── .env.example
 │   ├── db.sqlite3               # Base de datos desarrollo
-│   ├── venv/                    # Entorno virtual Python
+│   ├── .venv/                   # Entorno virtual Python
+│   ├── media/                   # Archivos subidos (logos, fotos, comprobantes)
 │   ├── core/                    # Configuración Django
 │   │   ├── settings.py          # Settings (DB, JWT, CORS, auth)
 │   │   ├── urls.py              # Rutas raíz (/admin/, /api/)
 │   │   ├── wsgi.py
 │   │   └── asgi.py
 │   └── api/                     # App principal
-│       ├── models.py            # 6 modelos: Usuario, Deportista, Tiempo, ConfigPago, Categoria, PagoHistorial
+│       ├── models.py            # 14 modelos
 │       ├── views.py             # ViewSets DRF + acciones personalizadas
 │       ├── serializers.py       # Serializadores con validación
 │       ├── urls.py              # Rutas API (router + auth endpoints)
 │       ├── auth_views.py        # Login/Logout JWT
+│       ├── signals.py           # Signals para cascada de desactivación
 │       ├── admin.py             # Registro admin Django
+│       ├── tests.py             # Tests unitarios y de API
 │       ├── management/
 │       │   └── commands/
-│       │       └── create_admin.py  # Comando para crear admin inicial
-│       └── migrations/
-│           ├── 0001_initial.py
-│           ├── 0002_usuario_fecha_ingreso.py
-│           └── 0003_categoria_pagohistorial.py
+│       │       ├── create_admin.py
+│       │       └── seed_clubes.py
+│       └── migrations/          # 14 migraciones
 │
 └── frontend/                    # React SPA (Vite)
     ├── package.json
     ├── index.html
     ├── vite.config.ts           # Proxy /api -> localhost:8000
     ├── tsconfig.json
-    ├── tsconfig.app.json
-    ├── tsconfig.node.json
-    ├── dist/                    # Build de producción
-    ├── public/
-    │   ├── favicon.svg
-    │   └── icons.svg
+    ├── eslint.config.js
     └── src/
         ├── main.tsx
         ├── App.tsx              # Routes + ProtectedRoute + QueryClient
         ├── index.css            # TailwindCSS v4
-        ├── types/
-        │   └── index.ts         # Interfaces TypeScript
+        ├── types/index.ts       # Interfaces TypeScript (16 interfaces)
         ├── hooks/
-        │   └── useAuth.tsx      # Auth context (login/logout, localStorage)
-        ├── services/
-        │   └── api.ts           # Axios instance + interceptors + service objects
-        └── pages/
-            ├── LoginPage.tsx
-            ├── DashboardPage.tsx
-            ├── DeportistasPage.tsx
-            ├── DeportistaFormPage.tsx
-            ├── DeportistaDetailPage.tsx
-            ├── TiemposPage.tsx
-            ├── PagosPage.tsx
-            ├── ConfigPage.tsx
-            ├── UsuariosPage.tsx
-            └── AgregarProfesorPage.tsx
+        │   ├── useAuth.tsx      # Auth context (login/logout, localStorage)
+        │   ├── useToast.tsx     # Sistema de notificaciones toast
+        │   └── useStopwatch.ts  # Cronómetro de alta precisión
+        ├── services/api.ts      # Axios + interceptors + 10+ service modules
+        ├── utils/csv.ts         # Utilidad de exportación CSV
+        ├── components/
+        │   ├── Layout.tsx       # Sidebar responsive con nav role-based
+        │   ├── AdminRoute.tsx   # Guard de rutas admin
+        │   ├── TiempoEstadisticas.tsx
+        │   ├── TiempoEvolucionChart.tsx
+        │   ├── TiempoHistorialLista.tsx
+        │   ├── carta/CartaPreview.tsx
+        │   └── ui/              # Componentes UI reutilizables
+        └── pages/               # 22 páginas
 ```
 
 ---
 
-## Modelos de Base de Datos
+## Modelos de Base de Datos (14 modelos)
 
 ### Usuario (extends AbstractUser)
 | Campo | Tipo | Descripción |
@@ -104,8 +104,18 @@ Sistema web para la gestión de deportistas de alto rendimiento en la disciplina
 | last_name | String | Apellido |
 | rol | Enum | admin / profesor |
 | fecha_ingreso | Date | Nullable, fecha de ingreso |
-| is_staff | Boolean | Acceso admin Django |
-| is_superuser | Boolean | Super usuario |
+
+### Club
+| Campo | Tipo | Descripción |
+|-------|------|-------------|
+| id | Integer | Primary Key |
+| nombre | String | Único, máx 150 caracteres |
+| logo | ImageField | Logo del club (opcional) |
+| descripcion | Text | Descripción |
+| direccion | String | Dirección |
+| telefono | String | Teléfono |
+| email | Email | Email de contacto |
+| activo | Boolean | Estado (default True) |
 
 ### Deportista
 | Campo | Tipo | Descripción |
@@ -120,16 +130,38 @@ Sistema web para la gestión de deportistas de alto rendimiento en la disciplina
 | estado_pago | Boolean | Pagado / Moroso |
 | ultimo_pago_fecha | DateTime | Nullable |
 | ultimo_pago_monto | Decimal | Nullable |
+| activo | Boolean | Estado activo/inactivo |
+| direccion | String | Dirección |
+| tipo_sangre | Enum | A+, A-, B+, B-, AB+, AB-, O+, O- |
+| email_contacto | Email | Email de contacto |
+| telefono | String | Teléfono |
+| foto | ImageField | Foto del deportista (opcional) |
+| observaciones_medicas | Text | Notas médicas |
+| club | FK | Relación a Club (nullable) |
+
+### Representante
+| Campo | Tipo | Descripción |
+|-------|------|-------------|
+| id | Integer | Primary Key |
+| deportista | FK | Relación a Deportista |
+| tipo | Enum | legal / emergencia |
+| nombre | String | |
+| apellido | String | |
+| telefono | String | |
+| email | Email | |
+| relacion | String | Parentesco |
+| es_principal | Boolean | |
 
 ### Tiempo
 | Campo | Tipo | Descripción |
 |-------|------|-------------|
 | id | Integer | Primary Key |
-| Deportista | ForeignKey | Relación a Deportista |
+| Deportista | FK | Relación a Deportista |
 | estilo | Enum | libre / espalda / mariposa / pecho |
+| distancia | Integer | Distancia en metros (nullable) |
 | tiempo_segundos | Float | Tiempo en segundos |
 | fecha_registro | DateTime | Autoasignado |
-| usuario | ForeignKey | Quién registró el tiempo |
+| usuario | FK | Quién registró el tiempo |
 
 ### ConfigPago
 | Campo | Tipo | Descripción |
@@ -150,12 +182,93 @@ Sistema web para la gestión de deportistas de alto rendimiento en la disciplina
 | Campo | Tipo | Descripción |
 |-------|------|-------------|
 | id | Integer | Primary Key |
-| Deportista | ForeignKey | Relación a Deportista |
+| Deportista | FK | Relación a Deportista |
 | monto | Decimal | Monto pagado |
 | fecha_pago | DateTime | Autoasignado |
-| metodo_pago | Enum | efectivo / transferencia / tarjeta / otro |
-| usuario | ForeignKey | Quién registró el pago |
+| metodo_pago | Enum | efectivo / transferencia |
+| usuario | FK | Quién registró el pago |
 | notas | Text | Notas opcionales |
+| numero_comprobante | String | Número de comprobante |
+| comprobante_imagen | ImageField | Imagen del comprobante |
+
+### Asistencia
+| Campo | Tipo | Descripción |
+|-------|------|-------------|
+| id | Integer | Primary Key |
+| deportista | FK | Relación a Deportista |
+| fecha | Date | Fecha de asistencia |
+| sesion | Enum | manana / tarde / unic |
+| presente | Boolean | Asistió o no |
+| observaciones | Text | Notas |
+| registrado_por | FK | Quién registró |
+| fecha_registro | DateTime | Autoasignado |
+
+### Socio
+| Campo | Tipo | Descripción |
+|-------|------|-------------|
+| id | Integer | Primary Key |
+| nombre | String | |
+| apellido | String | |
+| fecha_nacimiento | Date | Debe ser mayor de 18 |
+| numero_documento | String | Único |
+| email | Email | |
+| telefono | String | |
+| direccion | Text | |
+| estado | Enum | ACTIVO / INACTIVO / SUSPENDIDO / RETIRADO |
+| motivo_retiro | Text | Razón de retiro |
+
+### PertenenciaSocioClub
+| Campo | Tipo | Descripción |
+|-------|------|-------------|
+| id | Integer | Primary Key |
+| socio | FK | Relación a Socio |
+| club | FK | Relación a Club |
+| estado | Enum | ACTIVO / INACTIVO / SUSPENDIDO / RETIRADO |
+| fecha_inicio | Date | Autoasignado |
+| fecha_fin | Date | Nullable |
+
+### SocioDeportista
+| Campo | Tipo | Descripción |
+|-------|------|-------------|
+| id | Integer | Primary Key |
+| socio | FK | Relación a PertenenciaSocioClub |
+| deportista | FK | Relación a Deportista |
+| tipo_responsabilidad | Enum | PROPIO / PADRE / MADRE / ABUELO / TUTOR / OTRO |
+| es_responsable_principal | Boolean | |
+| fecha_asociacion | Date | Autoasignado |
+| activo | Boolean | |
+
+### Competencia
+| Campo | Tipo | Descripción |
+|-------|------|-------------|
+| id | Integer | Primary Key |
+| nombre | String | |
+| descripcion | Text | |
+| tipo | Enum | LOCAL / REGIONAL / NACIONAL / INTERNACIONAL |
+| fecha_inicio | Date | |
+| fecha_fin | Date | |
+| fecha_limite_inscripcion | Date | Nullable |
+| lugar | String | |
+| piscina | String | Ej: 25m, 50m |
+| estado | Enum | PROXIMA / EN_CURSO / FINALIZADA / CANCELADA |
+| club_organizador | FK | Nullable |
+| creado_por | FK | Nullable |
+
+### ParticipacionCompetencia
+| Campo | Tipo | Descripción |
+|-------|------|-------------|
+| id | Integer | Primary Key |
+| competencia | FK | Relación a Competencia |
+| deportista | FK | Relación a Deportista |
+| prueba | String | Ej: 100m libre |
+| estilo | Enum | libre / espalda / mariposa / pecho / combinado |
+| distancia | Integer | En metros |
+| tiempo_segundos | Float | Nullable |
+| posicion | Integer | Nullable |
+| eliminatoria | Enum | preliminar / semifinal / final |
+| completado | Boolean | |
+| descalificado | Boolean | |
+| motivo_descalificacion | Text | |
 
 ---
 
@@ -175,6 +288,11 @@ Sistema web para la gestión de deportistas de alto rendimiento en la disciplina
 | Configurar Monto Mensual | ✅ | ❌ |
 | CRUD Usuarios (profesores) | ✅ | ❌ |
 | Ver Lista de Usuarios | ✅ | ✅ |
+| CRUD Clubes | ✅ | ❌ |
+| Asistencia | ✅ | ✅ |
+| Cartas de Justificación | ✅ | ✅ |
+| CRUD Socios | ✅ | ✅ |
+| CRUD Competencias | ✅ | ✅ |
 
 ---
 
@@ -195,60 +313,130 @@ Sistema web para la gestión de deportistas de alto rendimiento en la disciplina
 | 18-24 | 18-24 |
 | 25+ | 25+ |
 
-**Novato**: Categoría especial asignada manualmente por admin/profesor, independiente de la edad. Incluye control de pagos mensuales.
-
 ---
 
 ## API Endpoints
 
 ### Autenticación
 ```
-POST /api/auth/login/       - Iniciar sesión (email + password)
-POST /api/auth/logout/      - Cerrar sesión (blacklist refresh token)
+POST /api/auth/login/              - Iniciar sesión (email + password)
+POST /api/auth/logout/             - Cerrar sesión (blacklist refresh token)
+```
+
+### Usuarios
+```
+GET    /api/usuarios/              - Listar profesores
+POST   /api/usuarios/              - Crear profesor (admin)
+PATCH  /api/usuarios/{id}/         - Editar profesor (admin)
+DELETE /api/usuarios/{id}/         - Eliminar profesor (admin)
+POST   /api/usuarios/{id}/set_novato/ - Acción personalizada
 ```
 
 ### Deportistas
 ```
-GET    /api/deportistas/                     - Listar todos (con paginación)
-GET    /api/deportistas/?categoria=6         - Filtrar por categoría
-GET    /api/deportistas/?es_novato=true      - Filtrar novatos
-POST   /api/deportistas/                     - Crear Deportista
-GET    /api/deportistas/{id}/                - Ver Detalle
-PATCH  /api/deportistas/{id}/                - Editar
-DELETE /api/deportistas/{id}/                - Eliminar (solo admin)
-PATCH  /api/deportistas/{id}/novato/         - Asignar/Quitar novato (action: "asignar"|"quitar")
-GET    /api/deportistas/{id}/tiempos/        - Ver tiempos (opcional ?estilo=libre)
-POST   /api/deportistas/{id}/pagar/          - Registrar pago (body: monto, metodo_pago, notas)
-GET    /api/deportistas/pagos_novatos/       - Lista novatos con detalle de pagos (admin)
-GET    /api/deportistas/pagos_novatos_basico/- Lista novatos solo con fechas
+GET    /api/deportistas/                        - Listar todos (paginación, 20/página)
+GET    /api/deportistas/?categoria=6            - Filtrar por categoría
+GET    /api/deportistas/?es_novato=true         - Filtrar novatos
+GET    /api/deportistas/?activo=true            - Filtrar por estado
+GET    /api/deportistas/?club=1                 - Filtrar por club
+POST   /api/deportistas/                        - Crear Deportista
+GET    /api/deportistas/{id}/                   - Ver Detalle
+PATCH  /api/deportistas/{id}/                   - Editar
+DELETE /api/deportistas/{id}/                   - Eliminar (solo admin)
+PATCH  /api/deportistas/{id}/toggle_activo/     - Activar/Desactivar
+PATCH  /api/deportistas/{id}/novato/            - Asignar/Quitar novato
+GET    /api/deportistas/{id}/tiempos/           - Ver tiempos (opcional ?estilo=libre)
+GET    /api/deportistas/{id}/tiempos-estadisticas/ - Estadísticas por estilo
+POST   /api/deportistas/{id}/pagar/             - Registrar pago
+GET    /api/deportistas/pagos_novatos/          - Lista novatos con pagos (admin)
+GET    /api/deportistas/pagos_novatos_basico/   - Lista novatos básica
+```
+
+### Clubes
+```
+GET    /api/clubes/               - Listar todos (con count de deportistas)
+GET    /api/clubes/?activo=true   - Filtrar por estado
+GET    /api/clubes/activos/       - Solo clubes activos
+POST   /api/clubes/               - Crear (admin)
+GET    /api/clubes/{id}/          - Ver Detalle
+PATCH  /api/clubes/{id}/          - Editar (admin)
+DELETE /api/clubes/{id}/          - Eliminar (admin)
 ```
 
 ### Tiempos
 ```
-GET    /api/tiempos/                         - Listar todos
-POST   /api/tiempos/                         - Registrar tiempo
+GET    /api/tiempos/              - Listar todos
+POST   /api/tiempos/              - Registrar tiempo
 GET    /api/tiempos/historial/?deportista_id= - Historial por deportista
 ```
 
 ### ConfigPago
 ```
-GET    /api/config-pago/config/              - Ver configuración
-PATCH  /api/config-pago/config/              - Actualizar monto mensual (admin)
+GET    /api/config-pago/config/   - Ver configuración
+PATCH  /api/config-pago/config/   - Actualizar monto mensual (admin)
 ```
 
 ### Pagos (Historial)
 ```
-GET    /api/pagos/                           - Listar todos los pagos
-POST   /api/pagos/                           - Crear registro de pago
+GET    /api/pagos/                - Listar todos los pagos
+POST   /api/pagos/                - Crear registro de pago
 GET    /api/pagos/por_deportista/?deportista_id= - Pagos de un deportista
 ```
 
-### Usuarios
+### Asistencias
 ```
-GET    /api/usuarios/                        - Listar profesores
-POST   /api/usuarios/                        - Crear profesor (admin)
-PATCH  /api/usuarios/{id}/                   - Editar profesor (admin)
-DELETE /api/usuarios/{id}/                   - Eliminar profesor (admin)
+GET    /api/asistencias/                              - Listar (filtros: fecha, deportista_id, sesion, fecha_desde, fecha_hasta)
+POST   /api/asistencias/                              - Crear
+POST   /api/asistencias/registrar_lote/               - Registro masivo
+GET    /api/asistencias/estadisticas/?deportista_id=  - Estadísticas por deportista
+GET    /api/asistencias/por_club_fecha/?club_id=      - Histórico por club y fecha
+GET    /api/asistencias/resumen_semanal/              - Resumen semanal del dashboard
+```
+
+### Socios
+```
+GET    /api/socios/               - Listar (filtros: activo, buscar, club_id)
+POST   /api/socios/               - Crear (con club y deportistas asociados)
+GET    /api/socios/{id}/          - Ver Detalle
+PATCH  /api/socios/{id}/          - Editar
+DELETE /api/socios/{id}/          - Eliminar (admin)
+GET    /api/socios/{id}/deportistas/ - Deportistas asociados
+PATCH  /api/socios/{id}/desactivar/  - Desactivar socio
+```
+
+### Pertenencias Socio-Club
+```
+GET    /api/pertenencias-socio/   - Listar (filtros: socio_id, club_id)
+POST   /api/pertenencias-socio/   - Crear
+DELETE /api/pertenencias-socio/{id}/ - Eliminar
+```
+
+### Socio-Deportista
+```
+GET    /api/socio-deportista/                  - Listar (filtros: socio_id, deportista_id)
+POST   /api/socio-deportista/                  - Crear vínculo
+DELETE /api/socio-deportista/{id}/             - Eliminar vínculo
+GET    /api/socio-deportista/por_deportista/   - Vínculos por deportista
+GET    /api/socio-deportista/por_socio/        - Vínculos por socio
+```
+
+### Competencias
+```
+GET    /api/competencias/                      - Listar (filtros: estado, tipo)
+POST   /api/competencias/                      - Crear
+GET    /api/competencias/{id}/                 - Ver Detalle
+PATCH  /api/competencias/{id}/                 - Editar
+DELETE /api/competencias/{id}/                 - Eliminar (admin)
+GET    /api/competencias/{id}/participaciones/ - Participaciones de una competencia
+PATCH  /api/competencias/{id}/finalizar/       - Finalizar competencia
+```
+
+### Participaciones en Competencia
+```
+GET    /api/participaciones/                           - Listar (filtros: competencia_id, deportista_id)
+POST   /api/participaciones/                           - Crear inscripción
+DELETE /api/participaciones/{id}/                      - Eliminar
+PATCH  /api/participaciones/{id}/registrar_resultado/  - Registrar resultado
 ```
 
 ---
@@ -262,11 +450,26 @@ DELETE /api/usuarios/{id}/                   - Eliminar profesor (admin)
 | /deportistas | Lista de deportistas (filtros, búsqueda) | Admin / Profesor |
 | /deportistas/nuevo | Nuevo Deportista | Admin / Profesor |
 | /deportistas/:id | Perfil del Deportista (info, tiempos, novato) | Admin / Profesor |
-| /tiempos | Registrar tiempos con búsqueda de deportista | Admin / Profesor |
+| /deportistas/:id/editar | Editar Deportista | Admin / Profesor |
+| /tiempos | Registrar tiempos con cronómetro | Admin / Profesor |
 | /pagos | Gestión de pagos de novatos | Admin |
 | /config | Configurar monto mensual | Admin |
 | /usuarios | Lista de usuarios del sistema | Admin / Profesor |
 | /agregar-profesor | Crear nuevo profesor | Admin |
+| /clubes | Lista de clubes | Admin |
+| /clubes/nuevo | Nuevo club | Admin |
+| /clubes/:id/editar | Editar club | Admin |
+| /asistencia | Registrar asistencia | Admin / Profesor |
+| /asistencia/historial | Histórico de asistencia por club | Admin / Profesor |
+| /cartas | Generar cartas de justificación PDF | Admin / Profesor |
+| /socios | Lista de socios | Admin / Profesor |
+| /socios/nuevo | Nuevo socio | Admin / Profesor |
+| /socios/:id | Detalle del socio | Admin / Profesor |
+| /socios/:id/editar | Editar socio | Admin / Profesor |
+| /competencias | Lista de competencias | Admin / Profesor |
+| /competencias/nueva | Nueva competencia | Admin / Profesor |
+| /competencias/:id | Detalle de competencia | Admin / Profesor |
+| /competencias/:id/editar | Editar competencia | Admin / Profesor |
 
 ---
 
@@ -275,49 +478,25 @@ DELETE /api/usuarios/{id}/                   - Eliminar profesor (admin)
 ### Prerrequisitos
 - Python 3.10+
 - Node.js 18+
-- MySQL (opcional, para producción)
 
 ### Backend (Django)
 
 ```bash
-# 1. Ir al directorio backend
 cd backend
-
-# 2. Crear entorno virtual (si no existe)
-python3 -m venv venv
-source venv/bin/activate  # Linux/Mac
-# venv\Scripts\activate   # Windows
-
-# 3. Instalar dependencias
+python3 -m venv .venv
+source .venv/bin/activate
 pip install -r requirements.txt
-
-# 4. Configurar variables de entorno
-# Editar backend/.env con SECRET_KEY, DEBUG, ALLOWED_HOSTS
-
-# 5. Ejecutar migraciones
+cp .env.example .env  # Editar con SECRET_KEY, DEBUG, ALLOWED_HOSTS
 python manage.py migrate
-
-# 6. Crear usuario admin
 python manage.py create_admin
-
-# 7. Iniciar servidor
 python manage.py runserver
 ```
-
-**Usuario Admin inicial:**
-- Email: `admin@aqua.com`
-- Contraseña: `admin123`
 
 ### Frontend (React + Vite)
 
 ```bash
-# 1. Ir al directorio frontend
 cd frontend
-
-# 2. Instalar dependencias
 npm install
-
-# 3. Iniciar desarrollo (con proxy a backend :8000)
 npm run dev
 ```
 
@@ -326,7 +505,6 @@ npm run dev
 ```bash
 cd frontend
 npm run build
-# Archivos estáticos en dist/
 ```
 
 ---
@@ -338,9 +516,12 @@ npm run build
 Django>=5.0
 djangorestframework>=3.14
 djangorestframework-simplejwt>=5.3
-mysqlclient>=2.2
+PyMySQL>=1.1
+PyJWT>=2.8
 python-dotenv>=1.0
 django-cors-headers>=4.3
+django-ratelimit>=4.1
+Pillow>=10.0
 ```
 
 ### Frontend (`package.json`)
@@ -353,56 +534,19 @@ tailwindcss@^4
 @tailwindcss/vite
 axios@^1
 @tanstack/react-query@^5
+recharts@^3
+html2pdf.js@^0.14
 ```
 
 ---
 
 ## Notas Importantes
 
-1. **Base de datos**:
-   - Desarrollo: SQLite (`backend/db.sqlite3`)
-   - Producción: MySQL — instalar `mysqlclient` y configurar `DATABASES` en `backend/core/settings.py`
-
-2. **CORS**: Habilitado para todos los orígenes en desarrollo (`CORS_ALLOW_ALL_ORIGINS = True`)
-
-3. **JWT**:
-   - Access token: 12 horas
-   - Refresh token: 7 días
-   - Rotación de refresh tokens con blacklist
-   - Autenticación por email (no username)
-
-4. **Roles**:
-   - `admin`: Acceso total
-   - `profesor`: Sin acceso a pagos ni gestión de usuarios (solo lectura de usuarios)
-
-5. **Paginación**: Endpoint de deportistas paginado (20 por página, configurable con `?page_size=`)
-
-6. **Categoría**: Se calcula dinámicamente desde `fecha_nacimiento` — no se almacena en DB
-
-7. **ConfigPago**: Patrón singleton — siempre existe un solo registro (id=1)
-
----
-
-## Funcionalidades Implementadas
-
-- [x] CRUD completo de deportistas con categorización automática por edad
-- [x] Registro de tiempos en 4 estilos de natación (libre, espalda, mariposa, pecho)
-- [x] Designación manual de novatos con control de tiempo transcurrido
-- [x] Pagos mensuales con múltiples métodos (efectivo, transferencia, tarjeta, otro)
-- [x] Historial de pagos por deportista
-- [x] Autenticación JWT con roles (admin / profesor)
-- [x] Configuración de monto mensual
-- [x] Dashboard con acceso role-based
-- [x] Filtro de deportistas por categoría y estado novato
-- [x] Paginación en listado de deportistas
-
-## Pendientes
-
-1. **Autenticación 2FA**
-   - Por definir: Si se implementará
-
-2. **Recordatorios de pago**
-   - Por definir: Notificaciones automáticas
-
-3. **Reportes y estadísticas**
-   - Por definir: Progreso de tiempos, gráficas, etc.
+1. **Base de datos**: Desarrollo: SQLite | Producción: MySQL/PostgreSQL
+2. **CORS**: Habilitado para todos los orígenes en desarrollo
+3. **JWT**: Access token 12h, Refresh token 7d, rotación con blacklist
+4. **Roles**: `admin` (acceso total) / `profesor` (sin pagos ni gestión de usuarios)
+5. **Paginación**: Deportistas paginado (20/página, configurable `?page_size=`)
+6. **Categoría**: Calculada dinámicamente desde `fecha_nacimiento`
+7. **ConfigPago**: Patrón singleton (siempre id=1)
+8. **Signals**: Cascada de desactivación socio → deportista menor sin responsables
