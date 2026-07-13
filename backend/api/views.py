@@ -617,48 +617,34 @@ class AsistenciaViewSet(viewsets.ModelViewSet):
         inicio_semana = today - timedelta(days=today.weekday())
         fin_semana = inicio_semana + timedelta(days=6)
 
-        total_registros = Asistencia.objects.filter(
-            fecha__gte=inicio_semana,
-            fecha__lte=fin_semana,
-        ).count()
+        semana_filter = Q(
+            deportistas__asistencias__fecha__gte=inicio_semana,
+            deportistas__asistencias__fecha__lte=fin_semana,
+        )
+        presente_filter = Q(deportistas__asistencias__presente=True)
 
-        total_presentes = Asistencia.objects.filter(
-            fecha__gte=inicio_semana,
-            fecha__lte=fin_semana,
-            presente=True,
-        ).count()
+        stats = Club.objects.filter(activo=True).annotate(
+            total_registros=Count('deportistas__asistencias', filter=semana_filter),
+            presentes=Count('deportistas__asistencias', filter=semana_filter & presente_filter),
+        ).values('id', 'nombre', 'total_registros', 'presentes')
 
-        porcentaje_semanal = (total_presentes / total_registros * 100) if total_registros > 0 else 0
-
-        clubes = Club.objects.filter(activo=True)
         clubes_stats = []
-        for club in clubes:
-            deportistas_ids = list(
-                Deportista.objects.filter(club=club, activo=True).values_list('id', flat=True)
-            )
-            if not deportistas_ids:
-                continue
-            total = Asistencia.objects.filter(
-                deportista_id__in=deportistas_ids,
-                fecha__gte=inicio_semana,
-                fecha__lte=fin_semana,
-            ).count()
-            presentes = Asistencia.objects.filter(
-                deportista_id__in=deportistas_ids,
-                fecha__gte=inicio_semana,
-                fecha__lte=fin_semana,
-                presente=True,
-            ).count()
-            porcentaje = (presentes / total * 100) if total > 0 else 0
+        total_registros = 0
+        total_presentes = 0
+        for s in stats:
+            total_registros += s['total_registros']
+            total_presentes += s['presentes']
+            porcentaje = (s['presentes'] / s['total_registros'] * 100) if s['total_registros'] > 0 else 0
             clubes_stats.append({
-                'club_id': club.id,
-                'club_nombre': club.nombre,
-                'total_registros': total,
-                'presentes': presentes,
+                'club_id': s['id'],
+                'club_nombre': s['nombre'],
+                'total_registros': s['total_registros'],
+                'presentes': s['presentes'],
                 'porcentaje': round(porcentaje, 1),
             })
 
         clubes_stats.sort(key=lambda x: x['porcentaje'], reverse=True)
+        porcentaje_semanal = (total_presentes / total_registros * 100) if total_registros > 0 else 0
 
         return Response({
             'semana_inicio': str(inicio_semana),
