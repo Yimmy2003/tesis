@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { deportivoService, cartaService } from '../services/api';
+import { deportivoService, cartaService, unwrapList } from '../services/api';
 import { CartaPreview } from '../components/carta/CartaPreview';
 import { useToast } from '../hooks/useToast';
 import type { CartaJustificacionData, Deportista } from '../types';
@@ -23,12 +23,9 @@ export function CartasPage() {
   });
   const [isGenerating, setIsGenerating] = useState(false);
 
-  const { data: deportistas, isLoading: loadingDeportistas } = useQuery({
+  const { data: deportistas = [], isLoading: loadingDeportistas } = useQuery({
     queryKey: ['deportistas'],
-    queryFn: async () => {
-      const response = await deportivoService.getAll({ activo: 'true' });
-      return Array.isArray(response.data) ? response.data : response.data.results;
-    },
+    queryFn: () => deportivoService.getAll({ activo: 'true' }).then((r) => unwrapList<Deportista>(r.data)),
   });
 
   const { data: deportistaSeleccionado, isLoading: loadingDeportista } = useQuery({

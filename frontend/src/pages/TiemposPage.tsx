@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { deportivoService, tiempoService } from '../services/api';
+import { deportivoService, tiempoService, unwrapList } from '../services/api';
+import type { Deportista } from '../types';
 import { useToast } from '../hooks/useToast';
 import { useStopwatch } from '../hooks/useStopwatch';
 import { StopwatchDisplay } from '../components/ui/StopwatchDisplay';
@@ -25,12 +26,10 @@ export function TiemposPage() {
 
   const stopwatch = useStopwatch();
 
-  const { data: response } = useQuery({
+  const { data: deportistas = [] } = useQuery({
     queryKey: ['deportistas'],
-    queryFn: () => deportivoService.getAll({ activo: 'true' }).then((r) => r.data),
+    queryFn: () => deportivoService.getAll({ activo: 'true' }).then((r) => unwrapList<Deportista>(r.data)),
   });
-
-  const deportistas = (response as any)?.results || (response as any) || [];
 
   const createMutation = useMutation({
     mutationFn: (data: { Deportista: number; estilo: string; tiempo_segundos: number }) =>
