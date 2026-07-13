@@ -20,6 +20,12 @@ import { DeportistaEditPage } from './pages/DeportistaEditPage';
 import { AsistenciaPage } from './pages/AsistenciaPage';
 import { HistorialAsistenciaPage } from './pages/HistorialAsistenciaPage';
 import { CartasPage } from './pages/CartasPage';
+import { SociosPage } from './pages/SociosPage';
+import { SocioDetailPage } from './pages/SocioDetailPage';
+import { SocioFormPage } from './pages/SocioFormPage';
+import { CompetenciasPage } from './pages/CompetenciasPage';
+import { CompetenciaDetailPage } from './pages/CompetenciaDetailPage';
+import { CompetenciaFormPage } from './pages/CompetenciaFormPage';
 
 const queryClient = new QueryClient();
 
@@ -58,6 +64,14 @@ function AppRoutes() {
                 <Route path="/asistencia" element={<AsistenciaPage />} />
                 <Route path="/asistencia/historial" element={<HistorialAsistenciaPage />} />
                 <Route path="/cartas" element={<CartasPage />} />
+                <Route path="/socios" element={<SociosPage />} />
+                <Route path="/socios/nuevo" element={<SocioFormPage />} />
+                <Route path="/socios/:id" element={<SocioDetailPage />} />
+                <Route path="/socios/:id/editar" element={<SocioFormPage />} />
+                <Route path="/competencias" element={<CompetenciasPage />} />
+                <Route path="/competencias/nueva" element={<CompetenciaFormPage />} />
+                <Route path="/competencias/:id" element={<CompetenciaDetailPage />} />
+                <Route path="/competencias/:id/editar" element={<CompetenciaFormPage />} />
               </Routes>
             </Layout>
           </ProtectedRoute>

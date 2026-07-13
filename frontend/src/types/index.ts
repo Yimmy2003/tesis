@@ -197,3 +197,64 @@ export interface CartaJustificacionData {
   cargo: string;
   fechaEmision: string;
 }
+
+export interface Socio {
+  id: number;
+  nombre: string;
+  apellido: string;
+  fecha_nacimiento: string;
+  numero_documento: string;
+  email: string;
+  telefono: string;
+  direccion: string;
+  estado: string;
+  motivo_retiro: string;
+  fecha_registro: string;
+  edad: number;
+  es_mayor_edad: boolean;
+  clubes: { id: number; nombre: string; estado: string }[];
+  deportistas_asociados: {
+    id: number;
+    nombre: string;
+    apellido: string;
+    tipo_responsabilidad: string;
+    es_principal: boolean;
+  }[];
+}
+
+export interface Competencia {
+  id: number;
+  nombre: string;
+  descripcion: string;
+  tipo: string;
+  fecha_inicio: string;
+  fecha_fin: string;
+  fecha_limite_inscripcion: string | null;
+  lugar: string;
+  piscina: string;
+  estado: string;
+  club_organizador: number | null;
+  club_organizador_info: { id: number; nombre: string } | null;
+  creado_por: number | null;
+  fecha_creacion: string;
+  participantes_count: number;
+}
+
+export interface ParticipacionCompetencia {
+  id: number;
+  competencia: number;
+  deportista: number;
+  deportista_info: { id: number; nombre: string; apellido: string };
+  competencia_info: { id: number; nombre: string; estado: string };
+  prueba: string;
+  estilo: string;
+  distancia: number;
+  tiempo_segundos: number | null;
+  posicion: number | null;
+  eliminatoria: string;
+  completado: boolean;
+  descalificado: boolean;
+  motivo_descalificacion: string;
+  registrado_por: number | null;
+  fecha_registro: string;
+}

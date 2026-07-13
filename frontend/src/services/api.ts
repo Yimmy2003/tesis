@@ -1,5 +1,5 @@
 import axios from 'axios';
-import type { LoginResponse, Usuario, Deportista, Representante, Tiempo, ConfigPago, PagoNovato, PagoHistorial, Club, Asistencia, AsistenciaEstadisticas, AsistenciaHistorialDia, AsistenciaResumenSemanal } from '../types';
+import type { LoginResponse, Usuario, Deportista, Representante, Tiempo, ConfigPago, PagoNovato, PagoHistorial, Club, Asistencia, AsistenciaEstadisticas, AsistenciaHistorialDia, AsistenciaResumenSemanal, Socio, Competencia, ParticipacionCompetencia } from '../types';
 
 const api = axios.create({
   baseURL: '/api',
@@ -247,6 +247,88 @@ export const asistenciaService = {
   },
   getResumenSemanal: () =>
     api.get<AsistenciaResumenSemanal>('/asistencias/resumen_semanal/'),
+};
+
+export function unwrapList<T>(data: T[] | { results: T[]; count: number }): T[] {
+  return Array.isArray(data) ? data : data.results;
+}
+
+export const socioService = {
+  getAll: (params?: { activo?: string; club_id?: number | string; buscar?: string }) => {
+    const query = new URLSearchParams();
+    if (params?.activo) query.append('activo', params.activo);
+    if (params?.club_id) query.append('club_id', String(params.club_id));
+    if (params?.buscar) query.append('buscar', params.buscar);
+    const qs = query.toString();
+    return api.get<Socio[]>(`/socios/${qs ? '?' + qs : ''}`);
+  },
+  getById: (id: number) => api.get<Socio>(`/socios/${id}/`),
+  create: (data: {
+    nombre: string;
+    apellido: string;
+    fecha_nacimiento: string;
+    numero_documento: string;
+    email?: string;
+    telefono?: string;
+    direccion?: string;
+    club_id?: number | null;
+    deportistas?: { deportista_id: number; tipo_responsabilidad: string; es_principal?: boolean }[];
+  }) => api.post<Socio>('/socios/', data),
+  update: (id: number, data: Partial<{
+    nombre: string;
+    apellido: string;
+    fecha_nacimiento: string;
+    numero_documento: string;
+    email: string;
+    telefono: string;
+    direccion: string;
+    club_id: number | null;
+    deportistas: { deportista_id: number; tipo_responsabilidad: string; es_principal?: boolean }[];
+  }>) => api.patch<Socio>(`/socios/${id}/`, data),
+  delete: (id: number) => api.delete(`/socios/${id}/`),
+  desactivar: (id: number, motivo: string) =>
+    api.patch<Socio>(`/socios/${id}/desactivar/`, { motivo }),
+  getDeportistas: (id: number) =>
+    api.get<{ id: number; nombre: string; apellido: string; tipo_responsabilidad: string; es_principal: boolean }[]>(`/socios/${id}/deportistas/`),
+};
+
+export const competenciaService = {
+  getAll: (params?: { estado?: string }) => {
+    const query = new URLSearchParams();
+    if (params?.estado) query.append('estado', params.estado);
+    const qs = query.toString();
+    return api.get<Competencia[]>(`/competencias/${qs ? '?' + qs : ''}`);
+  },
+  getById: (id: number) => api.get<Competencia>(`/competencias/${id}/`),
+  create: (data: {
+    nombre: string;
+    descripcion?: string;
+    tipo: string;
+    fecha_inicio: string;
+    fecha_fin: string;
+    fecha_limite_inscripcion?: string | null;
+    lugar?: string;
+    piscina?: string;
+    estado?: string;
+    club_organizador?: number | null;
+  }) => api.post<Competencia>('/competencias/', data),
+  update: (id: number, data: Partial<{
+    nombre: string;
+    descripcion: string;
+    tipo: string;
+    fecha_inicio: string;
+    fecha_fin: string;
+    fecha_limite_inscripcion: string | null;
+    lugar: string;
+    piscina: string;
+    estado: string;
+    club_organizador: number | null;
+  }>) => api.patch<Competencia>(`/competencias/${id}/`, data),
+  delete: (id: number) => api.delete(`/competencias/${id}/`),
+  getParticipaciones: (id: number) =>
+    api.get<ParticipacionCompetencia[]>(`/competencias/${id}/participaciones/`),
+  finalizar: (id: number) =>
+    api.patch<Competencia>(`/competencias/${id}/finalizar/`),
 };
 
 export default api;

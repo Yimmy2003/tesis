@@ -13,6 +13,8 @@ interface NavItem {
 const navItems: NavItem[] = [
   { label: 'Dashboard', path: '/', icon: 'dashboard' },
   { label: 'Deportistas', path: '/deportistas', icon: 'swimmer' },
+  { label: 'Socios', path: '/socios', icon: 'users' },
+  { label: 'Competencias', path: '/competencias', icon: 'play' },
   { label: 'Registrar Tiempos', path: '/tiempos', icon: 'timer' },
   { label: 'Asistencia', path: '/asistencia', icon: 'calendar' },
   { label: 'Historial Asistencia', path: '/asistencia/historial', icon: 'history' },
