@@ -1,3 +1,4 @@
+import logging
 from datetime import date, timedelta
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
@@ -7,6 +8,8 @@ from rest_framework.pagination import PageNumberPagination
 from rest_framework.exceptions import ValidationError, PermissionDenied, NotFound
 from django.db import transaction
 from django.utils import timezone
+
+logger = logging.getLogger(__name__)
 
 from .models import (
     Usuario, Deportista, Representante, Tiempo, ConfigPago, PagoHistorial,
@@ -54,6 +57,14 @@ class UsuarioViewSet(viewsets.ModelViewSet):
         if self.action in ['destroy', 'create', 'update', 'partial_update']:
             return [IsAdminUser()]
         return [IsAuthenticated()]
+
+    def perform_create(self, serializer):
+        user = serializer.save()
+        logger.info('Usuario creado: %s por %s', user.email, self.request.user)
+
+    def perform_destroy(self, instance):
+        logger.warning('Usuario eliminado: %s por %s', instance.email, self.request.user)
+        instance.delete()
 
     @action(detail=True, methods=['post'])
     def set_novato(self, request, pk=None):
@@ -188,6 +199,10 @@ class DeportistaViewSet(viewsets.ModelViewSet):
         nuevo_estado = not deportista.activo
         Deportista.objects.filter(pk=pk).update(activo=nuevo_estado)
         deportista.refresh_from_db()
+        logger.info(
+            'Deportista %s: activo=%s por %s',
+            deportista, 'activado' if nuevo_estado else 'desactivado', request.user
+        )
         serializer = self.get_serializer(deportista)
         return Response(serializer.data)
 
@@ -201,11 +216,13 @@ class DeportistaViewSet(viewsets.ModelViewSet):
                 es_novato=True,
                 fecha_entrada_novato=timezone.now()
             )
+            logger.info('Deportista %s: novato asignado por %s', deportista, request.user)
         elif action_type == 'quitar':
             Deportista.objects.filter(pk=pk).update(
                 es_novato=False,
                 fecha_entrada_novato=None
             )
+            logger.info('Deportista %s: novato removido por %s', deportista, request.user)
         
         Deportista.refresh_from_db(deportista)
         serializer = self.get_serializer(deportista)
@@ -303,21 +320,26 @@ class DeportistaViewSet(viewsets.ModelViewSet):
         except Deportista.DoesNotExist:
             raise NotFound('Deportista no encontrado')
 
+        monto = serializer.validated_data['monto']
         with transaction.atomic():
             Deportista.objects.filter(pk=pk).update(
                 estado_pago=True,
                 ultimo_pago_fecha=timezone.now(),
-                ultimo_pago_monto=serializer.validated_data['monto']
+                ultimo_pago_monto=monto
             )
             PagoHistorial.objects.create(
                 Deportista_id=pk,
-                monto=serializer.validated_data['monto'],
+                monto=monto,
                 metodo_pago=serializer.validated_data['metodo_pago'],
                 usuario=request.user,
                 notas=serializer.validated_data['notas'],
                 numero_comprobante=serializer.validated_data['numero_comprobante'],
                 comprobante_imagen=request.data.get('comprobante_imagen')
             )
+        logger.info(
+            'Pago registrado: deportista=%s monto=%s metodo=%s usuario=%s',
+            deportista, monto, serializer.validated_data['metodo_pago'], request.user
+        )
         return Response({'success': True})
 
     def get_tiempo_en_novato(self, obj):
@@ -710,6 +732,10 @@ class SocioViewSet(viewsets.ModelViewSet):
         socio.estado = 'INACTIVO'
         socio.motivo_retiro = request.data.get('motivo', '')
         socio.save()
+        logger.info(
+            'Socio desactivado: %s motivo="%s" por %s',
+            socio, socio.motivo_retiro, request.user
+        )
         serializer = SocioSerializer(socio)
         return Response(serializer.data)
 
@@ -828,6 +854,7 @@ class CompetenciaViewSet(viewsets.ModelViewSet):
         competencia = self.get_object()
         competencia.estado = 'FINALIZADA'
         competencia.save()
+        logger.info('Competencia finalizada: %s por %s', competencia, request.user)
         serializer = CompetenciaSerializer(competencia)
         return Response(serializer.data)
 
