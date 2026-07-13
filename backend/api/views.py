@@ -404,42 +404,16 @@ class ConfigPagoViewSet(viewsets.ModelViewSet):
         obj, _ = ConfigPago.objects.get_or_create(id=1)
         return obj
 
-    def list(self, request):
-        config = self.get_object()
-        serializer = self.get_serializer(config)
-        return Response(serializer.data)
-
-    def create(self, request):
-        config = self.get_object()
-        serializer = self.get_serializer(config, data=request.data, partial=True)
-        serializer.is_valid(raise_exception=True)
-        serializer.save()
-        return Response(serializer.data)
-
-    def update(self, request, pk=None):
-        config = self.get_object()
-        serializer = self.get_serializer(config, data=request.data)
-        serializer.is_valid(raise_exception=True)
-        serializer.save()
-        return Response(serializer.data)
-
-    def partial_update(self, request, pk=None):
-        config = self.get_object()
-        serializer = self.get_serializer(config, data=request.data, partial=True)
-        serializer.is_valid(raise_exception=True)
-        serializer.save()
-        return Response(serializer.data)
-
     @action(detail=False, methods=['get', 'patch', 'put'])
     def config(self, request):
-        config, _ = ConfigPago.objects.get_or_create(id=1)
-        
+        config = self.get_object()
+
         if request.method in ['PATCH', 'PUT']:
             serializer = ConfigPagoSerializer(config, data=request.data, partial=request.method == 'PATCH')
             serializer.is_valid(raise_exception=True)
             serializer.save()
             return Response(serializer.data)
-        
+
         serializer = ConfigPagoSerializer(config)
         return Response(serializer.data)
 
