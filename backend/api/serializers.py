@@ -399,15 +399,29 @@ class SocioSerializer(serializers.ModelSerializer):
         return obj.es_mayor_de_edad
 
     def get_clubes(self, obj):
+        cached = getattr(obj, '_prefetched_clubes_activos', None)
+        if cached is not None:
+            return [
+                {'id': p.club.id, 'nombre': p.club.nombre, 'estado': p.estado}
+                for p in cached
+            ]
         return [
             {'id': p.club.id, 'nombre': p.club.nombre, 'estado': p.estado}
-            for p in obj.pertenencias.all()
+            for p in obj.pertenencias.select_related('club').all()
         ]
 
     def get_deportistas_asociados(self, obj):
-        vinculos = SocioDeportista.objects.filter(
-            socio__socio=obj, activo=True
-        ).select_related('deportista')
+        all_vinculos = []
+        for pertenencia in obj.pertenencias.all():
+            vinculos = getattr(pertenencia, 'deportistas_asociados', None)
+            if vinculos is not None:
+                all_vinculos.extend([v for v in vinculos.all() if v.activo])
+            else:
+                all_vinculos.extend(
+                    SocioDeportista.objects.filter(
+                        socio=pertenencia, activo=True
+                    ).select_related('deportista')
+                )
         return [
             {
                 'id': v.deportista.id,
@@ -416,7 +430,7 @@ class SocioSerializer(serializers.ModelSerializer):
                 'tipo_responsabilidad': v.tipo_responsabilidad,
                 'es_principal': v.es_responsable_principal,
             }
-            for v in vinculos
+            for v in all_vinculos
         ]
 
 

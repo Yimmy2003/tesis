@@ -689,7 +689,18 @@ class SocioViewSet(viewsets.ModelViewSet):
         return [IsAuthenticated()]
 
     def get_queryset(self):
-        queryset = Socio.objects.all()
+        from django.db.models import Prefetch
+        queryset = Socio.objects.prefetch_related(
+            Prefetch(
+                'pertenencias',
+                queryset=PertenenciaSocioClub.objects.select_related('club').filter(estado='ACTIVO'),
+                to_attr='_prefetched_clubes_activos',
+            ),
+            Prefetch(
+                'pertenencias__deportistas_asociados',
+                queryset=SocioDeportista.objects.filter(activo=True).select_related('deportista'),
+            ),
+        )
 
         activo = self.request.query_params.get('activo')
         if activo == 'true':
