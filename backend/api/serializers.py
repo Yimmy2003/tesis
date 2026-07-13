@@ -1,6 +1,11 @@
 from rest_framework import serializers
 from django.utils import timezone
-from .models import Usuario, Deportista, Representante, Tiempo, ConfigPago, PagoHistorial, Club, Asistencia
+from datetime import date
+from .models import (
+    Usuario, Deportista, Representante, Tiempo, ConfigPago, PagoHistorial,
+    Club, Asistencia, Socio, PertenenciaSocioClub, SocioDeportista,
+    Competencia, ParticipacionCompetencia
+)
 
 
 class ClubSerializer(serializers.ModelSerializer):
@@ -12,7 +17,7 @@ class ClubSerializer(serializers.ModelSerializer):
         fields = ['id', 'nombre', 'logo', 'logo_url', 'descripcion', 'direccion', 'telefono', 'email', 'activo', 'fecha_creacion', 'deportistas_count']
 
     def get_deportistas_count(self, obj):
-        return obj.deportistas.filter(activo=True).count()
+        return getattr(obj, '_deportistas_count', obj.deportistas.filter(activo=True).count())
 
     def get_logo_url(self, obj):
         if obj.logo:
@@ -158,12 +163,13 @@ class DeportistaSerializer(serializers.ModelSerializer):
         return None
 
     def get_ultima_asistencia(self, obj):
+        cached = getattr(obj, '_prefetched_ultima_asistencia', None)
+        if cached:
+            ultima = cached[0]
+            return {'fecha': str(ultima.fecha), 'presente': ultima.presente}
         ultima = Asistencia.objects.filter(deportista=obj).order_by('-fecha').first()
         if ultima:
-            return {
-                'fecha': str(ultima.fecha),
-                'presente': ultima.presente,
-            }
+            return {'fecha': str(ultima.fecha), 'presente': ultima.presente}
         return None
 
     def get_club_info(self, obj):
@@ -282,6 +288,39 @@ class ConfigPagoSerializer(serializers.ModelSerializer):
         return value
 
 
+class PagoDeportistaSerializer(serializers.Serializer):
+    monto = serializers.FloatField(min_value=0.01)
+    metodo_pago = serializers.ChoiceField(
+        choices=[('efectivo', 'Efectivo'), ('transferencia', 'Transferencia')],
+        default='efectivo'
+    )
+    notas = serializers.CharField(required=False, allow_blank=True, default='')
+    numero_comprobante = serializers.CharField(required=False, allow_blank=True, default='')
+
+    def validate_monto(self, value):
+        if value <= 0:
+            raise serializers.ValidationError("El monto debe ser mayor a 0")
+        return value
+
+
+class AsistenciaLoteSerializer(serializers.Serializer):
+    fecha = serializers.DateField()
+    sesion = serializers.ChoiceField(
+        choices=[('manana', 'Mañana'), ('tarde', 'Tarde'), ('unic', 'Única')],
+        default='unic'
+    )
+    registros = serializers.ListField(
+        child=serializers.DictField(),
+        min_length=1
+    )
+
+    def validate_fecha(self, value):
+        from datetime import date
+        if value > date.today():
+            raise serializers.ValidationError("No se puede registrar asistencia en el futuro")
+        return value
+
+
 class PagoHistorialSerializer(serializers.ModelSerializer):
     nombre_deportista = serializers.CharField(source='Deportista.__str__', read_only=True)
     nombre_usuario = serializers.SerializerMethodField()
@@ -331,4 +370,367 @@ class AsistenciaCreateSerializer(serializers.ModelSerializer):
         from datetime import date
         if value > date.today():
             raise serializers.ValidationError("No se puede registrar asistencia en el futuro")
+        return value
+
+
+# =====================================================
+# SERIALIZERS: SOCIOS
+# =====================================================
+
+class SocioSerializer(serializers.ModelSerializer):
+    edad = serializers.SerializerMethodField()
+    es_mayor_edad = serializers.SerializerMethodField()
+    clubes = serializers.SerializerMethodField()
+    deportistas_asociados = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Socio
+        fields = [
+            'id', 'nombre', 'apellido', 'fecha_nacimiento', 'numero_documento',
+            'email', 'telefono', 'direccion', 'estado', 'motivo_retiro',
+            'fecha_registro', 'edad', 'es_mayor_edad', 'clubes',
+            'deportistas_asociados'
+        ]
+
+    def get_edad(self, obj):
+        return obj.edad
+
+    def get_es_mayor_edad(self, obj):
+        return obj.es_mayor_de_edad
+
+    def get_clubes(self, obj):
+        return [
+            {'id': p.club.id, 'nombre': p.club.nombre, 'estado': p.estado}
+            for p in obj.pertenencias.all()
+        ]
+
+    def get_deportistas_asociados(self, obj):
+        vinculos = SocioDeportista.objects.filter(
+            socio__socio=obj, activo=True
+        ).select_related('deportista')
+        return [
+            {
+                'id': v.deportista.id,
+                'nombre': v.deportista.nombre,
+                'apellido': v.deportista.apellido,
+                'tipo_responsabilidad': v.tipo_responsabilidad,
+                'es_principal': v.es_responsable_principal,
+            }
+            for v in vinculos
+        ]
+
+
+class SocioCreateSerializer(serializers.ModelSerializer):
+    club_id = serializers.IntegerField(required=False, write_only=True)
+    deportistas = serializers.ListField(
+        child=serializers.DictField(),
+        required=False,
+        write_only=True,
+        help_text='Lista de deportistas a asociar: [{deportista_id, tipo_responsabilidad, es_principal}]'
+    )
+
+    class Meta:
+        model = Socio
+        fields = [
+            'id', 'nombre', 'apellido', 'fecha_nacimiento', 'numero_documento',
+            'email', 'telefono', 'direccion', 'club_id', 'deportistas'
+        ]
+
+    def validate_fecha_nacimiento(self, value):
+        if value > date.today():
+            raise serializers.ValidationError("La fecha de nacimiento no puede ser futura")
+        edad = date.today().year - value.year - (
+            (date.today().month, date.today().day) < (value.month, value.day)
+        )
+        if edad < 18:
+            raise serializers.ValidationError("Un socio debe ser mayor de 18 años")
+        return value
+
+    def validate_nombre(self, value):
+        if len(value.strip()) < 2:
+            raise serializers.ValidationError("El nombre debe tener al menos 2 caracteres")
+        return value.strip()
+
+    def validate_apellido(self, value):
+        if len(value.strip()) < 2:
+            raise serializers.ValidationError("El apellido debe tener al menos 2 caracteres")
+        return value.strip()
+
+    def validate_numero_documento(self, value):
+        if Socio.objects.filter(numero_documento=value).exists():
+            if self.instance is None or self.instance.numero_documento != value:
+                raise serializers.ValidationError("Ya existe un socio con este número de documento")
+        return value.strip()
+
+    def validate_club_id(self, value):
+        if value is not None:
+            if not Club.objects.filter(pk=value, activo=True).exists():
+                raise serializers.ValidationError("El club seleccionado no está disponible")
+        return value
+
+    def validate_deportistas(self, value):
+        for item in value:
+            if 'deportista_id' not in item:
+                raise serializers.ValidationError("Cada deportista debe tener 'deportista_id'")
+            if 'tipo_responsabilidad' not in item:
+                raise serializers.ValidationError("Cada deportista debe tener 'tipo_responsabilidad'")
+            if not Deportista.objects.filter(pk=item['deportista_id'], activo=True).exists():
+                raise serializers.ValidationError(f"Deportista {item['deportista_id']} no encontrado o inactivo")
+        return value
+
+    def create(self, validated_data):
+        club_id = validated_data.pop('club_id', None)
+        deportistas_data = validated_data.pop('deportistas', [])
+
+        socio = Socio.objects.create(**validated_data)
+
+        # Asociar al club si se proporcionó
+        if club_id:
+            PertenenciaSocioClub.objects.create(
+                socio=socio,
+                club_id=club_id,
+                estado='ACTIVO'
+            )
+
+        # Asociar deportistas
+        for dep_data in deportistas_data:
+            pertenencia = PertenenciaSocioClub.objects.filter(
+                socio=socio, club__deportistas__id=dep_data['deportista_id']
+            ).first()
+            if pertenencia:
+                SocioDeportista.objects.create(
+                    socio=pertenencia,
+                    deportista_id=dep_data['deportista_id'],
+                    tipo_responsabilidad=dep_data['tipo_responsabilidad'],
+                    es_responsable_principal=dep_data.get('es_principal', False)
+                )
+
+        return socio
+
+    def update(self, instance, validated_data):
+        club_id = validated_data.pop('club_id', None)
+        deportistas_data = validated_data.pop('deportistas', None)
+
+        for attr, value in validated_data.items():
+            setattr(instance, attr, value)
+        instance.save()
+
+        # Actualizar club si se proporcionó
+        if club_id is not None:
+            PertenenciaSocioClub.objects.filter(
+                socio=instance
+            ).update(estado='INACTIVO')
+            PertenenciaSocioClub.objects.create(
+                socio=instance,
+                club_id=club_id,
+                estado='ACTIVO'
+            )
+
+        # Actualizar deportistas si se proporcionaron
+        if deportistas_data is not None:
+            SocioDeportista.objects.filter(
+                socio__socio=instance
+            ).update(activo=False)
+            for dep_data in deportistas_data:
+                pertenencia = PertenenciaSocioClub.objects.filter(
+                    socio=instance
+                ).first()
+                if pertenencia:
+                    SocioDeportista.objects.update_or_create(
+                        socio=pertenencia,
+                        deportista_id=dep_data['deportista_id'],
+                        defaults={
+                            'tipo_responsabilidad': dep_data['tipo_responsabilidad'],
+                            'es_responsable_principal': dep_data.get('es_principal', False),
+                            'activo': True,
+                        }
+                    )
+
+        return instance
+
+
+class PertenenciaSocioClubSerializer(serializers.ModelSerializer):
+    socio_info = serializers.SerializerMethodField()
+    club_info = serializers.SerializerMethodField()
+
+    class Meta:
+        model = PertenenciaSocioClub
+        fields = ['id', 'socio', 'club', 'estado', 'fecha_inicio', 'fecha_fin',
+                  'socio_info', 'club_info']
+
+    def get_socio_info(self, obj):
+        return {'id': obj.socio.id, 'nombre': f"{obj.socio.nombre} {obj.socio.apellido}"}
+
+    def get_club_info(self, obj):
+        return {'id': obj.club.id, 'nombre': obj.club.nombre}
+
+
+class SocioDeportistaSerializer(serializers.ModelSerializer):
+    socio_info = serializers.SerializerMethodField()
+    deportista_info = serializers.SerializerMethodField()
+
+    class Meta:
+        model = SocioDeportista
+        fields = ['id', 'socio', 'deportista', 'tipo_responsabilidad',
+                  'es_responsable_principal', 'fecha_asociacion', 'activo',
+                  'socio_info', 'deportista_info']
+
+    def get_socio_info(self, obj):
+        return {
+            'id': obj.socio.id,
+            'nombre': f"{obj.socio.socio.nombre} {obj.socio.socio.apellido}",
+            'club': obj.socio.club.nombre,
+        }
+
+    def get_deportista_info(self, obj):
+        return {
+            'id': obj.deportista.id,
+            'nombre': obj.deportista.nombre,
+            'apellido': obj.deportista.apellido,
+        }
+
+
+class SocioDeportistaCreateSerializer(serializers.ModelSerializer):
+    socio_pk = serializers.IntegerField(write_only=True, help_text='ID del socio (no de la pertenencia)')
+
+    class Meta:
+        model = SocioDeportista
+        fields = ['socio_pk', 'deportista', 'tipo_responsabilidad', 'es_responsable_principal']
+
+    def validate_socio_pk(self, value):
+        if not Socio.objects.filter(pk=value, estado='ACTIVO').exists():
+            raise serializers.ValidationError("El socio no existe o no está activo")
+        return value
+
+    def validate(self, data):
+        socio_pk = data.pop('socio_pk')
+        socio = Socio.objects.get(pk=socio_pk)
+        deportista = data['deportista']
+
+        # Validar que el socio sea mayor de edad
+        if socio.edad < 18:
+            raise serializers.ValidationError("El socio responsable debe ser mayor de 18 años")
+
+        # Buscar pertenencia activa del socio en algún club
+        pertenencia = PertenenciaSocioClub.objects.filter(
+            socio=socio, estado='ACTIVO'
+        ).first()
+
+        if not pertenencia:
+            raise serializers.ValidationError("El socio debe estar asociado a un club primero")
+
+        # Validar que no se vincule a sí mismo (si el socio tiene documento)
+        socio_documento = getattr(socio, 'numero_documento', None)
+        deportista_documento = getattr(deportista, 'numero_documento', None)
+        if socio_documento and deportista_documento and socio_documento == deportista_documento:
+            # Solo permitir si es tipo PROPIO (el socio es el deportista)
+            if data.get('tipo_responsabilidad') != 'PROPIO':
+                raise serializers.ValidationError("Un socio no puede ser responsable de sí mismo")
+
+        data['socio'] = pertenencia
+        return data
+
+
+# =====================================================
+# SERIALIZERS: COMPETENCIAS
+# =====================================================
+
+class CompetenciaSerializer(serializers.ModelSerializer):
+    club_organizador_info = serializers.SerializerMethodField()
+    participantes_count = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Competencia
+        fields = [
+            'id', 'nombre', 'descripcion', 'tipo', 'fecha_inicio', 'fecha_fin',
+            'fecha_limite_inscripcion', 'lugar', 'piscina', 'estado',
+            'club_organizador', 'club_organizador_info', 'creado_por',
+            'fecha_creacion', 'participantes_count'
+        ]
+
+    def get_club_organizador_info(self, obj):
+        if obj.club_organizador:
+            return {'id': obj.club_organizador.id, 'nombre': obj.club_organizador.nombre}
+        return None
+
+    def get_participantes_count(self, obj):
+        return obj.participaciones.count()
+
+
+class CompetenciaCreateSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Competencia
+        fields = [
+            'id', 'nombre', 'descripcion', 'tipo', 'fecha_inicio', 'fecha_fin',
+            'fecha_limite_inscripcion', 'lugar', 'piscina', 'estado',
+            'club_organizador'
+        ]
+
+    def validate_nombre(self, value):
+        if len(value.strip()) < 3:
+            raise serializers.ValidationError("El nombre debe tener al menos 3 caracteres")
+        return value.strip()
+
+    def validate(self, data):
+        if data['fecha_fin'] < data['fecha_inicio']:
+            raise serializers.ValidationError(
+                {'fecha_fin': 'La fecha de fin no puede ser anterior a la de inicio'}
+            )
+        if data.get('fecha_limite_inscripcion') and data['fecha_limite_inscripcion'] > data['fecha_inicio']:
+            raise serializers.ValidationError(
+                {'fecha_limite_inscripcion': 'La fecha límite no puede ser posterior al inicio'}
+            )
+        return data
+
+
+class ParticipacionCompetenciaSerializer(serializers.ModelSerializer):
+    deportista_info = serializers.SerializerMethodField()
+    competencia_info = serializers.SerializerMethodField()
+
+    class Meta:
+        model = ParticipacionCompetencia
+        fields = [
+            'id', 'competencia', 'deportista', 'prueba', 'estilo', 'distancia',
+            'tiempo_segundos', 'posicion', 'eliminatoria', 'completado',
+            'descalificado', 'motivo_descalificacion', 'registrado_por',
+            'fecha_registro', 'deportista_info', 'competencia_info'
+        ]
+
+    def get_deportista_info(self, obj):
+        return {
+            'id': obj.deportista.id,
+            'nombre': obj.deportista.nombre,
+            'apellido': obj.deportista.apellido,
+        }
+
+    def get_competencia_info(self, obj):
+        return {
+            'id': obj.competencia.id,
+            'nombre': obj.competencia.nombre,
+            'estado': obj.competencia.estado,
+        }
+
+
+class ParticipacionCompetenciaCreateSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ParticipacionCompetencia
+        fields = [
+            'competencia', 'deportista', 'prueba', 'estilo', 'distancia',
+            'tiempo_segundos', 'posicion', 'eliminatoria', 'completado',
+            'descalificado', 'motivo_descalificacion'
+        ]
+
+    def validate_competencia(self, value):
+        if value.estado not in ['PROXIMA', 'EN_CURSO']:
+            raise serializers.ValidationError("No se puede inscribir en competencia finalizada o cancelada")
+        return value
+
+    def validate_deportista(self, value):
+        if not value.activo:
+            raise serializers.ValidationError("Solo deportistas activos pueden participar")
+        return value
+
+    def validate_tiempo_segundos(self, value):
+        if value is not None and value <= 0:
+            raise serializers.ValidationError("El tiempo debe ser mayor a 0")
         return value

@@ -4,6 +4,7 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated, BasePermission
 from rest_framework.pagination import PageNumberPagination
+from rest_framework.exceptions import ValidationError, PermissionDenied, NotFound
 from django.db import transaction
 from django.utils import timezone
 
@@ -17,7 +18,8 @@ from .serializers import (
     DeportistaSerializer, DeportistaCreateSerializer,
     RepresentanteCreateSerializer,
     TiempoSerializer, TiempoCreateSerializer,
-    ConfigPagoSerializer, PagoHistorialSerializer, PagoHistorialCreateSerializer,
+    ConfigPagoSerializer, PagoDeportistaSerializer, AsistenciaLoteSerializer,
+    PagoHistorialSerializer, PagoHistorialCreateSerializer,
     ClubSerializer, ClubCreateSerializer,
     AsistenciaSerializer, AsistenciaCreateSerializer,
     SocioSerializer, SocioCreateSerializer,
@@ -269,7 +271,7 @@ class DeportistaViewSet(viewsets.ModelViewSet):
     @action(detail=False, methods=['get'])
     def pagos_novatos(self, request):
         if request.user.rol != 'admin':
-            return Response({'error': 'No autorizado'}, status=status.HTTP_403_FORBIDDEN)
+            raise PermissionDenied('Solo administradores pueden ver pagos de novatos')
         
         novatos = Deportista.objects.filter(es_novato=True)
         
@@ -293,49 +295,27 @@ class DeportistaViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=['post'])
     def pagar(self, request, pk=None):
-        # Validar monto
-        monto_raw = request.data.get('monto')
-        if monto_raw is None:
-            return Response(
-                {'error': 'El campo "monto" es requerido'},
-                status=status.HTTP_400_BAD_REQUEST
-            )
-        try:
-            monto = float(monto_raw)
-        except (TypeError, ValueError):
-            return Response(
-                {'error': f'El monto debe ser un número, se recibió: {monto_raw!r}'},
-                status=status.HTTP_400_BAD_REQUEST
-            )
-        if monto <= 0:
-            return Response(
-                {'error': f'El monto debe ser mayor a 0, se recibió: {monto}'},
-                status=status.HTTP_400_BAD_REQUEST
-            )
+        serializer = PagoDeportistaSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
 
-        # Verificar que el deportista existe
         try:
             deportista = Deportista.objects.get(pk=pk)
         except Deportista.DoesNotExist:
-            return Response(
-                {'error': 'Deportista no encontrado'},
-                status=status.HTTP_404_NOT_FOUND
-            )
+            raise NotFound('Deportista no encontrado')
 
-        # Ambas operaciones juntas o ninguna
         with transaction.atomic():
             Deportista.objects.filter(pk=pk).update(
                 estado_pago=True,
                 ultimo_pago_fecha=timezone.now(),
-                ultimo_pago_monto=monto
+                ultimo_pago_monto=serializer.validated_data['monto']
             )
             PagoHistorial.objects.create(
                 Deportista_id=pk,
-                monto=monto,
-                metodo_pago=request.data.get('metodo_pago', 'efectivo'),
+                monto=serializer.validated_data['monto'],
+                metodo_pago=serializer.validated_data['metodo_pago'],
                 usuario=request.user,
-                notas=request.data.get('notas', ''),
-                numero_comprobante=request.data.get('numero_comprobante', ''),
+                notas=serializer.validated_data['notas'],
+                numero_comprobante=serializer.validated_data['numero_comprobante'],
                 comprobante_imagen=request.data.get('comprobante_imagen')
             )
         return Response({'success': True})
@@ -351,7 +331,7 @@ class DeportistaViewSet(viewsets.ModelViewSet):
     @action(detail=False, methods=['get'], url_path='pagos_novatos_basico')
     def pagos_novatos_basico(self, request):
         if request.user.rol != 'admin':
-            return Response({'error': 'No autorizado'}, status=status.HTTP_403_FORBIDDEN)
+            raise PermissionDenied('Solo administradores pueden ver pagos de novatos')
 
         novatos = Deportista.objects.filter(es_novato=True)
         
@@ -381,11 +361,11 @@ class TiempoViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=['get'])
     def historial(self, request):
-        deportistas_id = request.query_params.get('deportista_id')
-        if not deportistas_id:
-            return Response({'error': 'deportista_id requerido'}, status=status.HTTP_400_BAD_REQUEST)
+        deportista_id = request.query_params.get('deportista_id')
+        if not deportista_id:
+            raise ValidationError({'deportista_id': 'Este parámetro es requerido'})
         
-        tiempos = Tiempo.objects.filter(Deportista_id=deportistas_id).order_by('-fecha_registro')
+        tiempos = Tiempo.objects.filter(Deportista_id=deportista_id).order_by('-fecha_registro')
         serializer = TiempoSerializer(tiempos, many=True)
         return Response(serializer.data)
 
@@ -439,7 +419,7 @@ class PagoHistorialViewSet(viewsets.ModelViewSet):
     def por_deportista(self, request):
         deportista_id = request.query_params.get('deportista_id')
         if not deportista_id:
-            return Response({'error': 'deportista_id requerido'}, status=status.HTTP_400_BAD_REQUEST)
+            raise ValidationError({'deportista_id': 'Este parámetro es requerido'})
         pagos = PagoHistorial.objects.filter(Deportista_id=deportista_id).order_by('-fecha_pago')
         serializer = PagoHistorialSerializer(pagos, many=True)
         return Response(serializer.data)
@@ -489,17 +469,12 @@ class AsistenciaViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=['post'])
     def registrar_lote(self, request):
-        fecha = request.data.get('fecha')
-        sesion = request.data.get('sesion', 'unic')
-        registros = request.data.get('registros', [])
+        serializer = AsistenciaLoteSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
 
-        if not fecha:
-            return Response({'error': 'fecha es requerida'}, status=status.HTTP_400_BAD_REQUEST)
-
-        from django.utils.dateparse import parse_date
-        parsed_fecha = parse_date(fecha)
-        if not parsed_fecha:
-            return Response({'error': 'formato de fecha invalido'}, status=status.HTTP_400_BAD_REQUEST)
+        fecha = serializer.validated_data['fecha']
+        sesion = serializer.validated_data['sesion']
+        registros = serializer.validated_data['registros']
 
         creados = 0
         for reg in registros:
@@ -512,7 +487,7 @@ class AsistenciaViewSet(viewsets.ModelViewSet):
 
             obj, _ = Asistencia.objects.update_or_create(
                 deportista_id=deportista_id,
-                fecha=parsed_fecha,
+                fecha=fecha,
                 sesion=sesion,
                 defaults={
                     'presente': presente,
@@ -528,7 +503,7 @@ class AsistenciaViewSet(viewsets.ModelViewSet):
     def estadisticas(self, request):
         deportista_id = request.query_params.get('deportista_id')
         if not deportista_id:
-            return Response({'error': 'deportista_id requerido'}, status=status.HTTP_400_BAD_REQUEST)
+            raise ValidationError({'deportista_id': 'Este parámetro es requerido'})
 
         sesion = request.query_params.get('sesion')
         queryset = Asistencia.objects.filter(deportista_id=deportista_id)
@@ -555,7 +530,7 @@ class AsistenciaViewSet(viewsets.ModelViewSet):
         sesion = request.query_params.get('sesion')
 
         if not club_ids_param:
-            return Response({'error': 'club_id requerido'}, status=status.HTTP_400_BAD_REQUEST)
+            raise ValidationError({'club_id': 'Este parámetro es requerido'})
 
         club_ids = [int(cid.strip()) for cid in club_ids_param.split(',') if cid.strip().isdigit()]
 
@@ -786,7 +761,7 @@ class SocioDeportistaViewSet(viewsets.ModelViewSet):
     def por_deportista(self, request):
         deportista_id = request.query_params.get('deportista_id')
         if not deportista_id:
-            return Response({'error': 'deportista_id requerido'}, status=status.HTTP_400_BAD_REQUEST)
+            raise ValidationError({'deportista_id': 'Este parámetro es requerido'})
 
         vinculos = SocioDeportista.objects.filter(
             deportista_id=deportista_id, activo=True
@@ -798,7 +773,7 @@ class SocioDeportistaViewSet(viewsets.ModelViewSet):
     def por_socio(self, request):
         socio_id = request.query_params.get('socio_id')
         if not socio_id:
-            return Response({'error': 'socio_id requerido'}, status=status.HTTP_400_BAD_REQUEST)
+            raise ValidationError({'socio_id': 'Este parámetro es requerido'})
 
         vinculos = SocioDeportista.objects.filter(
             socio_id=socio_id, activo=True
