@@ -2,9 +2,12 @@ from django.urls import path, include
 from rest_framework.routers import DefaultRouter
 
 from .views import (
-    UsuarioViewSet, DeportistaViewSet, 
+    UsuarioViewSet, DeportistaViewSet,
     TiempoViewSet, ConfigPagoViewSet, PagoHistorialViewSet,
-    ClubViewSet, AsistenciaViewSet
+    ClubViewSet, AsistenciaViewSet,
+    SocioViewSet, PertenenciaSocioClubViewSet,
+    SocioDeportistaViewSet, CompetenciaViewSet,
+    ParticipacionCompetenciaViewSet,
 )
 from .auth_views import login_view, logout_view
 
@@ -16,6 +19,11 @@ router.register(r'config-pago', ConfigPagoViewSet)
 router.register(r'pagos', PagoHistorialViewSet)
 router.register(r'clubes', ClubViewSet)
 router.register(r'asistencias', AsistenciaViewSet)
+router.register(r'socios', SocioViewSet)
+router.register(r'pertenencias', PertenenciaSocioClubViewSet)
+router.register(r'socio-deportistas', SocioDeportistaViewSet)
+router.register(r'competencias', CompetenciaViewSet)
+router.register(r'participaciones', ParticipacionCompetenciaViewSet)
 
 urlpatterns = [
     path('', include(router.urls)),
