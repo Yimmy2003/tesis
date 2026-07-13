@@ -1,11 +1,17 @@
+from datetime import date, timedelta
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated, BasePermission
 from rest_framework.pagination import PageNumberPagination
+from django.db import transaction
 from django.utils import timezone
 
-from .models import Usuario, Deportista, Representante, Tiempo, ConfigPago, PagoHistorial, Club, Asistencia
+from .models import (
+    Usuario, Deportista, Representante, Tiempo, ConfigPago, PagoHistorial,
+    Club, Asistencia, Socio, PertenenciaSocioClub, SocioDeportista,
+    Competencia, ParticipacionCompetencia
+)
 from .serializers import (
     UsuarioSerializer, UsuarioCreateSerializer,
     DeportistaSerializer, DeportistaCreateSerializer,
@@ -13,7 +19,12 @@ from .serializers import (
     TiempoSerializer, TiempoCreateSerializer,
     ConfigPagoSerializer, PagoHistorialSerializer, PagoHistorialCreateSerializer,
     ClubSerializer, ClubCreateSerializer,
-    AsistenciaSerializer, AsistenciaCreateSerializer
+    AsistenciaSerializer, AsistenciaCreateSerializer,
+    SocioSerializer, SocioCreateSerializer,
+    PertenenciaSocioClubSerializer,
+    SocioDeportistaSerializer, SocioDeportistaCreateSerializer,
+    CompetenciaSerializer, CompetenciaCreateSerializer,
+    ParticipacionCompetenciaSerializer, ParticipacionCompetenciaCreateSerializer
 )
 
 
@@ -53,6 +64,7 @@ class UsuarioViewSet(viewsets.ModelViewSet):
 
 class ClubViewSet(viewsets.ModelViewSet):
     queryset = Club.objects.all()
+    serializer_class = ClubSerializer
     permission_classes = [IsAuthenticated]
 
     def get_serializer_class(self):
@@ -66,7 +78,10 @@ class ClubViewSet(viewsets.ModelViewSet):
         return [IsAuthenticated()]
 
     def get_queryset(self):
-        queryset = Club.objects.all()
+        from django.db.models import Count, Q
+        queryset = Club.objects.annotate(
+            _deportistas_count=Count('deportistas', filter=Q(deportistas__activo=True))
+        )
         activo = self.request.query_params.get('activo')
         if activo == 'true':
             queryset = queryset.filter(activo=True)
@@ -76,9 +91,32 @@ class ClubViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=['get'])
     def activos(self, request):
-        clubes = Club.objects.filter(activo=True).order_by('nombre')
+        from django.db.models import Count, Q
+        clubes = Club.objects.filter(activo=True).order_by('nombre').annotate(
+            _deportistas_count=Count('deportistas', filter=Q(deportistas__activo=True))
+        )
         serializer = ClubSerializer(clubes, many=True)
         return Response(serializer.data)
+
+
+def _categoria_fecha_range(categoria, today=None):
+    """Devuelve (fecha_min, fecha_max) de fecha_nacimiento para una categoría."""
+    if today is None:
+        today = date.today()
+    if categoria == 'menor':
+        return (today - timedelta(days=365 * 6) + timedelta(days=1), today)
+    if categoria in ('6', '7', '8', '9', '10', '11', '12'):
+        edad = int(categoria)
+        return (today.replace(year=today.year - edad - 1) + timedelta(days=1),
+                today.replace(year=today.year - edad))
+    rangos = {'13-14': (13, 14), '15-17': (15, 17), '18-24': (18, 24)}
+    if categoria in rangos:
+        edad_min, edad_max = rangos[categoria]
+        return (today.replace(year=today.year - edad_max - 1) + timedelta(days=1),
+                today.replace(year=today.year - edad_min))
+    if categoria == '25+':
+        return (date.min, today.replace(year=today.year - 25))
+    return None
 
 
 class DeportistaViewSet(viewsets.ModelViewSet):
@@ -95,7 +133,15 @@ class DeportistaViewSet(viewsets.ModelViewSet):
         return [IsAuthenticated()]
 
     def get_queryset(self):
-        queryset = Deportista.objects.all()
+        from django.db.models import Prefetch
+        queryset = Deportista.objects.select_related('club').prefetch_related(
+            'representantes',
+            Prefetch(
+                'asistencias',
+                queryset=Asistencia.objects.order_by('-fecha')[:1],
+                to_attr='_prefetched_ultima_asistencia',
+            ),
+        )
         
         activo = self.request.query_params.get('activo')
         if activo == 'true':
@@ -105,7 +151,13 @@ class DeportistaViewSet(viewsets.ModelViewSet):
         
         categoria = self.request.query_params.get('categoria')
         if categoria:
-            queryset = [d for d in queryset if d.get_categoria() == categoria]
+            rango = _categoria_fecha_range(categoria)
+            if rango:
+                fecha_min, fecha_max = rango
+                queryset = queryset.filter(
+                    fecha_nacimiento__gte=fecha_min,
+                    fecha_nacimiento__lte=fecha_max,
+                )
         
         es_novato = self.request.query_params.get('es_novato')
         if es_novato == 'true':
@@ -117,15 +169,16 @@ class DeportistaViewSet(viewsets.ModelViewSet):
         if club:
             queryset = queryset.filter(club_id=club)
         
-        return queryset
+        return queryset.order_by('apellido', 'nombre')
 
     def perform_update(self, serializer):
         representantes_data = self.request.data.get('representantes')
         deportista = serializer.save()
         if representantes_data is not None:
-            Representante.objects.filter(deportista=deportista).delete()
-            for rep_data in representantes_data:
-                Representante.objects.create(deportista=deportista, **rep_data)
+            with transaction.atomic():
+                Representante.objects.filter(deportista=deportista).delete()
+                for rep_data in representantes_data:
+                    Representante.objects.create(deportista=deportista, **rep_data)
 
     @action(detail=True, methods=['patch'])
     def toggle_activo(self, request, pk=None):
@@ -240,20 +293,51 @@ class DeportistaViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=['post'])
     def pagar(self, request, pk=None):
-        Deportista.objects.filter(pk=pk).update(
-            estado_pago=True,
-            ultimo_pago_fecha=timezone.now(),
-            ultimo_pago_monto=request.data.get('monto', 0)
-        )
-        PagoHistorial.objects.create(
-            Deportista_id=pk,
-            monto=request.data.get('monto', 0),
-            metodo_pago=request.data.get('metodo_pago', 'efectivo'),
-            usuario=request.user,
-            notas=request.data.get('notas', ''),
-            numero_comprobante=request.data.get('numero_comprobante', ''),
-            comprobante_imagen=request.data.get('comprobante_imagen')
-        )
+        # Validar monto
+        monto_raw = request.data.get('monto')
+        if monto_raw is None:
+            return Response(
+                {'error': 'El campo "monto" es requerido'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        try:
+            monto = float(monto_raw)
+        except (TypeError, ValueError):
+            return Response(
+                {'error': f'El monto debe ser un número, se recibió: {monto_raw!r}'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        if monto <= 0:
+            return Response(
+                {'error': f'El monto debe ser mayor a 0, se recibió: {monto}'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        # Verificar que el deportista existe
+        try:
+            deportista = Deportista.objects.get(pk=pk)
+        except Deportista.DoesNotExist:
+            return Response(
+                {'error': 'Deportista no encontrado'},
+                status=status.HTTP_404_NOT_FOUND
+            )
+
+        # Ambas operaciones juntas o ninguna
+        with transaction.atomic():
+            Deportista.objects.filter(pk=pk).update(
+                estado_pago=True,
+                ultimo_pago_fecha=timezone.now(),
+                ultimo_pago_monto=monto
+            )
+            PagoHistorial.objects.create(
+                Deportista_id=pk,
+                monto=monto,
+                metodo_pago=request.data.get('metodo_pago', 'efectivo'),
+                usuario=request.user,
+                notas=request.data.get('notas', ''),
+                numero_comprobante=request.data.get('numero_comprobante', ''),
+                comprobante_imagen=request.data.get('comprobante_imagen')
+            )
         return Response({'success': True})
 
     def get_tiempo_en_novato(self, obj):
@@ -284,7 +368,7 @@ class DeportistaViewSet(viewsets.ModelViewSet):
 
 
 class TiempoViewSet(viewsets.ModelViewSet):
-    queryset = Tiempo.objects.all()
+    queryset = Tiempo.objects.select_related('Deportista', 'usuario').all()
     permission_classes = [IsAuthenticated]
 
     def get_serializer_class(self):
@@ -361,7 +445,7 @@ class ConfigPagoViewSet(viewsets.ModelViewSet):
 
 
 class PagoHistorialViewSet(viewsets.ModelViewSet):
-    queryset = PagoHistorial.objects.all()
+    queryset = PagoHistorial.objects.select_related('Deportista', 'usuario').all()
     permission_classes = [IsAuthenticated]
 
     def get_serializer_class(self):
@@ -609,3 +693,231 @@ class AsistenciaViewSet(viewsets.ModelViewSet):
             'porcentaje_semanal': round(porcentaje_semanal, 1),
             'clubes': clubes_stats,
         })
+
+
+# =====================================================
+# VIEWS: SOCIOS
+# =====================================================
+
+class SocioViewSet(viewsets.ModelViewSet):
+    queryset = Socio.objects.all()
+    permission_classes = [IsAuthenticated]
+
+    def get_serializer_class(self):
+        if self.action in ['create', 'update', 'partial_update']:
+            return SocioCreateSerializer
+        return SocioSerializer
+
+    def get_permissions(self):
+        if self.action in ['destroy']:
+            return [IsAdminUser()]
+        return [IsAuthenticated()]
+
+    def get_queryset(self):
+        queryset = Socio.objects.all()
+
+        activo = self.request.query_params.get('activo')
+        if activo == 'true':
+            queryset = queryset.filter(estado='ACTIVO')
+        elif activo == 'false':
+            queryset = queryset.exclude(estado='ACTIVO')
+
+        buscar = self.request.query_params.get('buscar')
+        if buscar:
+            from django.db.models import Q
+            queryset = queryset.filter(
+                Q(nombre__icontains=buscar) |
+                Q(apellido__icontains=buscar) |
+                Q(numero_documento__icontains=buscar)
+            )
+
+        club_id = self.request.query_params.get('club_id')
+        if club_id:
+            queryset = queryset.filter(pertenencias__club_id=club_id, pertenencias__estado='ACTIVO')
+
+        return queryset.distinct()
+
+    @action(detail=True, methods=['get'])
+    def deportistas(self, request, pk=None):
+        socio = self.get_object()
+        vinculos = SocioDeportista.objects.filter(
+            socio__socio=socio, activo=True
+        ).select_related('deportista')
+        data = [
+            {
+                'id': v.deportista.id,
+                'nombre': v.deportista.nombre,
+                'apellido': v.deportista.apellido,
+                'tipo_responsabilidad': v.tipo_responsabilidad,
+                'es_principal': v.es_responsable_principal,
+            }
+            for v in vinculos
+        ]
+        return Response(data)
+
+    @action(detail=True, methods=['patch'])
+    def desactivar(self, request, pk=None):
+        socio = self.get_object()
+        socio.estado = 'INACTIVO'
+        socio.motivo_retiro = request.data.get('motivo', '')
+        socio.save()
+        serializer = SocioSerializer(socio)
+        return Response(serializer.data)
+
+
+class PertenenciaSocioClubViewSet(viewsets.ModelViewSet):
+    queryset = PertenenciaSocioClub.objects.all()
+    serializer_class = PertenenciaSocioClubSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        queryset = PertenenciaSocioClub.objects.all()
+
+        socio_id = self.request.query_params.get('socio_id')
+        if socio_id:
+            queryset = queryset.filter(socio_id=socio_id)
+
+        club_id = self.request.query_params.get('club_id')
+        if club_id:
+            queryset = queryset.filter(club_id=club_id)
+
+        return queryset
+
+
+class SocioDeportistaViewSet(viewsets.ModelViewSet):
+    queryset = SocioDeportista.objects.all()
+    permission_classes = [IsAuthenticated]
+
+    def get_serializer_class(self):
+        if self.action in ['create', 'update', 'partial_update']:
+            return SocioDeportistaCreateSerializer
+        return SocioDeportistaSerializer
+
+    def get_queryset(self):
+        queryset = SocioDeportista.objects.select_related(
+            'socio__socio', 'deportista'
+        ).all()
+
+        socio_id = self.request.query_params.get('socio_id')
+        if socio_id:
+            queryset = queryset.filter(socio_id=socio_id)
+
+        deportista_id = self.request.query_params.get('deportista_id')
+        if deportista_id:
+            queryset = queryset.filter(deportista_id=deportista_id)
+
+        return queryset
+
+    @action(detail=False, methods=['get'])
+    def por_deportista(self, request):
+        deportista_id = request.query_params.get('deportista_id')
+        if not deportista_id:
+            return Response({'error': 'deportista_id requerido'}, status=status.HTTP_400_BAD_REQUEST)
+
+        vinculos = SocioDeportista.objects.filter(
+            deportista_id=deportista_id, activo=True
+        ).select_related('socio__socio')
+        serializer = SocioDeportistaSerializer(vinculos, many=True)
+        return Response(serializer.data)
+
+    @action(detail=False, methods=['get'])
+    def por_socio(self, request):
+        socio_id = request.query_params.get('socio_id')
+        if not socio_id:
+            return Response({'error': 'socio_id requerido'}, status=status.HTTP_400_BAD_REQUEST)
+
+        vinculos = SocioDeportista.objects.filter(
+            socio_id=socio_id, activo=True
+        ).select_related('deportista')
+        serializer = SocioDeportistaSerializer(vinculos, many=True)
+        return Response(serializer.data)
+
+
+# =====================================================
+# VIEWS: COMPETENCIAS
+# =====================================================
+
+class CompetenciaViewSet(viewsets.ModelViewSet):
+    queryset = Competencia.objects.all()
+    permission_classes = [IsAuthenticated]
+
+    def get_serializer_class(self):
+        if self.action in ['create', 'update', 'partial_update']:
+            return CompetenciaCreateSerializer
+        return CompetenciaSerializer
+
+    def get_permissions(self):
+        if self.action in ['destroy']:
+            return [IsAdminUser()]
+        return [IsAuthenticated()]
+
+    def get_queryset(self):
+        queryset = Competencia.objects.all()
+
+        estado = self.request.query_params.get('estado')
+        if estado:
+            queryset = queryset.filter(estado=estado)
+
+        tipo = self.request.query_params.get('tipo')
+        if tipo:
+            queryset = queryset.filter(tipo=tipo)
+
+        return queryset
+
+    def perform_create(self, serializer):
+        serializer.save(creado_por=self.request.user)
+
+    @action(detail=True, methods=['get'])
+    def participaciones(self, request, pk=None):
+        competencia = self.get_object()
+        participaciones = competencia.participaciones.select_related('deportista').all()
+        serializer = ParticipacionCompetenciaSerializer(participaciones, many=True)
+        return Response(serializer.data)
+
+    @action(detail=True, methods=['patch'])
+    def finalizar(self, request, pk=None):
+        competencia = self.get_object()
+        competencia.estado = 'FINALIZADA'
+        competencia.save()
+        serializer = CompetenciaSerializer(competencia)
+        return Response(serializer.data)
+
+
+class ParticipacionCompetenciaViewSet(viewsets.ModelViewSet):
+    queryset = ParticipacionCompetencia.objects.all()
+    permission_classes = [IsAuthenticated]
+
+    def get_serializer_class(self):
+        if self.action in ['create', 'update', 'partial_update']:
+            return ParticipacionCompetenciaCreateSerializer
+        return ParticipacionCompetenciaSerializer
+
+    def get_queryset(self):
+        queryset = ParticipacionCompetencia.objects.select_related(
+            'competencia', 'deportista'
+        ).all()
+
+        competencia_id = self.request.query_params.get('competencia_id')
+        if competencia_id:
+            queryset = queryset.filter(competencia_id=competencia_id)
+
+        deportista_id = self.request.query_params.get('deportista_id')
+        if deportista_id:
+            queryset = queryset.filter(deportista_id=deportista_id)
+
+        return queryset
+
+    def perform_create(self, serializer):
+        serializer.save(registrado_por=self.request.user)
+
+    @action(detail=True, methods=['patch'])
+    def registrar_resultado(self, request, pk=None):
+        participacion = self.get_object()
+        participacion.tiempo_segundos = request.data.get('tiempo_segundos')
+        participacion.posicion = request.data.get('posicion')
+        participacion.completado = request.data.get('completado', True)
+        participacion.descalificado = request.data.get('descalificado', False)
+        participacion.motivo_descalificacion = request.data.get('motivo_descalificacion', '')
+        participacion.save()
+        serializer = ParticipacionCompetenciaSerializer(participacion)
+        return Response(serializer.data)
