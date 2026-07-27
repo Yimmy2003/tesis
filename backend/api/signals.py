@@ -16,13 +16,18 @@ def on_socio_estado_changed(sender, instance, **kwargs):
 @receiver(post_delete, sender=SocioDeportista)
 @receiver(post_save, sender=SocioDeportista)
 def on_socio_deportista_changed(sender, instance, **kwargs):
-    """Si un deportista menor pierde todos sus socios, se desactiva."""
+    """Si un deportista menor pierde todos sus socios, se desactiva.
+    Excepcion: deportistas de Liga Cantonal nunca se desactivan por esta razon."""
     deportista = instance.deportista
-    if deportista.fecha_nacimiento:
+    club = deportista.club
+    if club is not None and getattr(club, 'es_liga_cantonal', False):
+        return
+    if deportista.persona and deportista.persona.fecha_nacimiento:
         from datetime import date
         hoy = date.today()
-        edad = hoy.year - deportista.fecha_nacimiento.year - (
-            (hoy.month, hoy.day) < (deportista.fecha_nacimiento.month, deportista.fecha_nacimiento.day)
+        fn = deportista.persona.fecha_nacimiento
+        edad = hoy.year - fn.year - (
+            (hoy.month, hoy.day) < (fn.month, fn.day)
         )
         if edad < 18 and deportista.club is not None:
             socios_activos = SocioDeportista.objects.filter(

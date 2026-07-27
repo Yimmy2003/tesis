@@ -30,6 +30,7 @@ export interface Club {
   telefono: string;
   email: string;
   activo: boolean;
+  es_liga_cantonal: boolean;
   fecha_creacion: string;
   deportistas_count?: number;
 }
@@ -47,6 +48,9 @@ export interface Deportista {
   ultimo_pago_monto: number | null;
   categoria: string;
   tiempo_en_novato: string | null;
+  requiere_revision_novato: boolean;
+  meses_adeudados: string[];
+  meses_adeudados_count: number;
   activo: boolean;
   direccion: string;
   tipo_sangre: string;
@@ -59,6 +63,7 @@ export interface Deportista {
   club: number | null;
   club_info: { id: number; nombre: string; logo_url: string | null } | null;
   ultima_asistencia: { fecha: string; presente: boolean } | null;
+  socio_asociado: { id: number; nombre: string; apellido: string; tipo_responsabilidad: string } | null;
 }
 
 export interface Tiempo {
@@ -97,6 +102,8 @@ export interface PagoNovatoResponse {
   estado_pago: boolean;
   ultimo_pago_fecha: string | null;
   ultimo_pago_monto: number | null;
+  meses_adeudados: string[];
+  meses_adeudados_count: number;
 }
 
 export interface PagoModalState {
@@ -127,12 +134,15 @@ export interface PagoHistorial {
   nombre_deportista: string;
   monto: number;
   fecha_pago: string;
+  mes_correspondiente: string;
   metodo_pago: 'efectivo' | 'transferencia';
   usuario: number;
   nombre_usuario: string;
   notas: string;
   numero_comprobante: string;
   comprobante_imagen: string | null;
+  anulado: boolean;
+  motivo_anulacion: string;
 }
 
 export interface Asistencia {

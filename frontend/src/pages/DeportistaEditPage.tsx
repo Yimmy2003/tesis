@@ -1,9 +1,10 @@
 import { useState, useMemo, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { deportivoService, clubService } from '../services/api';
+import { deportivoService, clubService, socioService, unwrapList } from '../services/api';
 import { useToast } from '../hooks/useToast';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
+import { SearchableSelect } from '../components/ui/SearchableSelect';
 import type { Representante } from '../types';
 
 const tiposSangre = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'] as const;
@@ -41,12 +42,14 @@ export function DeportistaEditPage() {
     nombre: '',
     apellido: '',
     fecha_nacimiento: '',
+    numero_documento: '',
     direccion: '',
     tipo_sangre: '',
     email_contacto: '',
     telefono: '',
     observaciones_medicas: '',
     club: '' as string,
+    socio_id: '' as string,
   });
   const [representantes, setRepresentantes] = useState<Representante[]>([]);
   const [fotoFile, setFotoFile] = useState<File | null>(null);
@@ -65,18 +68,50 @@ export function DeportistaEditPage() {
     queryFn: () => clubService.getActivos().then((r) => r.data),
   });
 
+  const { data: sociosRaw = [] } = useQuery({
+    queryKey: ['socios', 'activos'],
+    queryFn: () => socioService.getAll({ activo: 'true' }).then((r) => r.data),
+  });
+  const socios = useMemo(() => unwrapList(sociosRaw), [sociosRaw]);
+  const [socioClubFilter, setSocioClubFilter] = useState('');
+
+  const sociosFiltrados = useMemo(() => {
+    if (!socioClubFilter) return socios;
+    return socios.filter((s) =>
+      s.clubes?.some((c) => String(c.id) === socioClubFilter)
+    );
+  }, [socios, socioClubFilter]);
+
+  const socioOptions = useMemo(
+    () =>
+      sociosFiltrados.map((s) => ({
+        id: s.id,
+        label: `${s.nombre} ${s.apellido}`,
+        sublabel: s.clubes?.length ? s.clubes.map((c) => c.nombre).join(', ') : undefined,
+      })),
+    [sociosFiltrados]
+  );
+
+  const esLigaCantonal = useMemo(() => {
+    if (!formData.club) return false;
+    const club = clubes.find((c) => String(c.id) === formData.club);
+    return club?.es_liga_cantonal === true;
+  }, [formData.club, clubes]);
+
   useEffect(() => {
     if (deportista) {
       setFormData({
         nombre: deportista.nombre,
         apellido: deportista.apellido,
         fecha_nacimiento: deportista.fecha_nacimiento,
+        numero_documento: deportista.numero_documento || '',
         direccion: deportista.direccion || '',
         tipo_sangre: deportista.tipo_sangre || '',
         email_contacto: deportista.email_contacto || '',
         telefono: deportista.telefono || '',
         observaciones_medicas: deportista.observaciones_medicas || '',
         club: deportista.club ? String(deportista.club) : '',
+        socio_id: deportista.socio_asociado ? String(deportista.socio_asociado.id) : '',
       });
       if (deportista.representantes) {
         setRepresentantes(deportista.representantes.map((r) => ({
@@ -150,6 +185,7 @@ export function DeportistaEditPage() {
     if (formData.nombre.trim().length < 2) newErrors.nombre = 'El nombre debe tener al menos 2 caracteres';
     if (formData.apellido.trim().length < 2) newErrors.apellido = 'El apellido debe tener al menos 2 caracteres';
     if (!formData.fecha_nacimiento) newErrors.fecha_nacimiento = 'La fecha de nacimiento es requerida';
+    if (!formData.club) newErrors.club = 'Debe seleccionar un club';
     if (mayorEdadTelefono && formData.telefono.trim().length < 6) newErrors.telefono = 'El teléfono es requerido (mínimo 6 caracteres)';
 
     representantes.forEach((rep, i) => {
@@ -182,12 +218,14 @@ export function DeportistaEditPage() {
       nombre: formData.nombre,
       apellido: formData.apellido,
       fecha_nacimiento: formData.fecha_nacimiento,
+      numero_documento: formData.numero_documento,
       direccion: formData.direccion,
       tipo_sangre: formData.tipo_sangre,
       email_contacto: formData.email_contacto,
       telefono: formData.telefono,
       observaciones_medicas: formData.observaciones_medicas,
       club: formData.club ? Number(formData.club) : null,
+      socio_id: formData.socio_id ? Number(formData.socio_id) : null,
       representantes: reps,
       foto: fotoFile,
     });
@@ -297,6 +335,21 @@ export function DeportistaEditPage() {
 
             <div>
               <label className="block text-sm font-medium text-slate-700 mb-1">
+                Número de Documento
+              </label>
+              <input
+                type="text"
+                value={formData.numero_documento}
+                onChange={(e) => setFormData({ ...formData, numero_documento: e.target.value })}
+                className={inputClass()}
+                placeholder="Cédula o documento de identidad"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">
                 Tipo de Sangre
               </label>
               <select
@@ -316,21 +369,52 @@ export function DeportistaEditPage() {
 
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-1">
-              Club
+              Club *
             </label>
             <select
               value={formData.club}
-              onChange={(e) => setFormData({ ...formData, club: e.target.value })}
-              className={inputClass()}
+              onChange={(e) => setFormData({ ...formData, club: e.target.value, socio_id: '' })}
+              className={inputClass('club')}
             >
-              <option value="">Sin club</option>
+              <option value="">Seleccionar club...</option>
               {clubes.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.nombre}
                 </option>
               ))}
             </select>
+            {errors.club && <p className="text-xs text-red-500 mt-1">{errors.club}</p>}
           </div>
+
+          {!esLigaCantonal && (
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">
+                Socio Asociado
+              </label>
+              <select
+                value={socioClubFilter}
+                onChange={(e) => setSocioClubFilter(e.target.value)}
+                className="w-full p-2 border border-slate-200 rounded-lg text-xs text-slate-600 mb-1.5 bg-slate-50"
+              >
+                <option value="">Todos los clubes</option>
+                {clubes.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.nombre}
+                  </option>
+                ))}
+              </select>
+              <SearchableSelect
+                options={socioOptions}
+                value={formData.socio_id ? Number(formData.socio_id) : null}
+                onChange={(id) =>
+                  setFormData({ ...formData, socio_id: id ? String(id) : '' })
+                }
+                placeholder="Buscar socio por nombre..."
+                nullLabel="Sin socio asociado"
+                className={inputClass()}
+              />
+            </div>
+          )}
 
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-1">

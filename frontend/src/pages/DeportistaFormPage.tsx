@@ -1,8 +1,10 @@
-import { useState, useMemo } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useState, useMemo, useCallback } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { deportivoService, clubService } from '../services/api';
+import { deportivoService, clubService, socioService, unwrapList } from '../services/api';
 import { useToast } from '../hooks/useToast';
+import { SearchableSelect } from '../components/ui/SearchableSelect';
+import { ConfirmModal } from '../components/ui/ConfirmModal';
 import type { Representante } from '../types';
 
 const tiposSangre = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'] as const;
@@ -41,16 +43,21 @@ const initialRepresentante = (): Representante => ({
 });
 
 export function DeportistaFormPage() {
+  const [searchParams] = useSearchParams();
+  const initialSocioId = searchParams.get('socio_id');
+
   const [formData, setFormData] = useState({
     nombre: '',
     apellido: '',
     fecha_nacimiento: '',
+    numero_documento: '',
     direccion: '',
     tipo_sangre: '',
     email_contacto: '',
     telefono: '',
     observaciones_medicas: '',
     club: '' as string,
+    socio_id: initialSocioId || '' as string,
   });
   const [representantes, setRepresentantes] = useState<Representante[]>([
     initialRepresentante(),
@@ -58,6 +65,21 @@ export function DeportistaFormPage() {
   const [fotoFile, setFotoFile] = useState<File | null>(null);
   const [fotoPreview, setFotoPreview] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [cedulaVerification, setCedulaVerification] = useState<{
+    show: boolean;
+    personaId: number | null;
+    nombre: string;
+    apellido: string;
+    fechaNacimiento: string;
+    telefono: string;
+    email: string;
+    direccion: string;
+    clubId: number | null;
+    clubNombre: string;
+    edad: number | null;
+  }>({ show: false, personaId: null, nombre: '', apellido: '', fechaNacimiento: '', telefono: '', email: '', direccion: '', clubId: null, clubNombre: '', edad: null });
+  const [personaVinculada, setPersonaVinculada] = useState<number | null>(null);
+  const [clubNombreVinculado, setClubNombreVinculado] = useState<string>('');
 
   const navigate = useNavigate();
   const { addToast } = useToast();
@@ -66,6 +88,36 @@ export function DeportistaFormPage() {
     queryKey: ['clubes', 'activos'],
     queryFn: () => clubService.getActivos().then((r) => r.data),
   });
+
+  const { data: sociosRaw = [] } = useQuery({
+    queryKey: ['socios', 'activos'],
+    queryFn: () => socioService.getAll({ activo: 'true' }).then((r) => r.data),
+  });
+  const socios = useMemo(() => unwrapList(sociosRaw), [sociosRaw]);
+  const [socioClubFilter, setSocioClubFilter] = useState('');
+
+  const sociosFiltrados = useMemo(() => {
+    if (!socioClubFilter) return socios;
+    return socios.filter((s) =>
+      s.clubes?.some((c) => String(c.id) === socioClubFilter)
+    );
+  }, [socios, socioClubFilter]);
+
+  const socioOptions = useMemo(
+    () =>
+      sociosFiltrados.map((s) => ({
+        id: s.id,
+        label: `${s.nombre} ${s.apellido}`,
+        sublabel: s.clubes?.length ? s.clubes.map((c) => c.nombre).join(', ') : undefined,
+      })),
+    [sociosFiltrados]
+  );
+
+  const esLigaCantonal = useMemo(() => {
+    if (!formData.club) return false;
+    const club = clubes.find((c) => String(c.id) === formData.club);
+    return club?.es_liga_cantonal === true;
+  }, [formData.club, clubes]);
 
   const esMenor = useMemo(() => {
     const edad = calcularEdad(formData.fecha_nacimiento);
@@ -99,6 +151,13 @@ export function DeportistaFormPage() {
     setRepresentantes((prev) =>
       prev.map((r, i) => (i === index ? { ...r, [field]: value } : r))
     );
+    const errorKey = `rep${index}_${field}`;
+    setErrors(prev => {
+      if (!(errorKey in prev)) return prev;
+      const next = { ...prev };
+      delete next[errorKey];
+      return next;
+    });
   };
 
   const agregarRepresentante = () => {
@@ -114,6 +173,94 @@ export function DeportistaFormPage() {
     setRepresentantes((prev) => prev.filter((_, i) => i !== index));
   };
 
+  const verificarCedula = useCallback(async (cedula: string, retryCount = 0) => {
+    if (!cedula || cedula.length < 10) {
+      setCedulaVerification({ show: false, personaId: null, nombre: '', apellido: '', fechaNacimiento: '', telefono: '', email: '', direccion: '', clubId: null, clubNombre: '', edad: null });
+      return;
+    }
+    try {
+      const response = await deportivoService.verificarCedula(cedula);
+      const data = response.data;
+      if (data.existe && data.tiene_socio && !data.tiene_deportista && data.es_mayor_de_edad) {
+        setCedulaVerification({
+          show: true,
+          personaId: data.persona_id!,
+          nombre: data.nombre!,
+          apellido: data.apellido!,
+          fechaNacimiento: data.fecha_nacimiento || '',
+          telefono: data.telefono || '',
+          email: data.email || '',
+          direccion: data.direccion || '',
+          clubId: data.club_id ?? null,
+          clubNombre: data.club_nombre || '',
+          edad: data.edad!,
+        });
+      } else if (data.existe && data.tiene_socio && !data.es_mayor_de_edad) {
+        setCedulaVerification({ show: false, personaId: null, nombre: '', apellido: '', fechaNacimiento: '', telefono: '', email: '', direccion: '', clubId: null, clubNombre: '', edad: null });
+        setErrors(prev => ({
+          ...prev,
+          numero_documento: 'Este número de documento pertenece a un socio menor de edad. Un menor no puede ser su propio representante.',
+        }));
+      } else {
+        setCedulaVerification({ show: false, personaId: null, nombre: '', apellido: '', fechaNacimiento: '', telefono: '', email: '', direccion: '', clubId: null, clubNombre: '', edad: null });
+        setErrors(prev => {
+          const next = { ...prev };
+          delete next.numero_documento;
+          return next;
+        });
+      }
+    } catch (error) {
+      if (retryCount < 1) {
+        await new Promise(resolve => setTimeout(resolve, 1000));
+        return verificarCedula(cedula, retryCount + 1);
+      }
+      if (import.meta.env.DEV) {
+        console.error('[verificarCedula] Error tras reintento:', error);
+      }
+      setCedulaVerification({ show: false, personaId: null, nombre: '', apellido: '', fechaNacimiento: '', telefono: '', email: '', direccion: '', clubId: null, clubNombre: '', edad: null });
+      addToast('No se pudo verificar la cédula automáticamente. Puedes continuar completando el formulario.', 'info');
+    }
+  }, [addToast]);
+
+  const handleCedulaChange = (value: string) => {
+    setFormData(prev => ({ ...prev, numero_documento: value }));
+    setErrors(prev => {
+      const next = { ...prev };
+      delete next.numero_documento;
+      return next;
+    });
+    if (value.length >= 10) {
+      verificarCedula(value);
+    } else {
+      setCedulaVerification({ show: false, personaId: null, nombre: '', apellido: '', fechaNacimiento: '', telefono: '', email: '', direccion: '', clubId: null, clubNombre: '', edad: null });
+    }
+  };
+
+  const confirmarVinculacion = () => {
+    const { personaId, nombre, apellido, fechaNacimiento, telefono, email, direccion, clubId, clubNombre } = cedulaVerification;
+    const datosActualizados = {
+      ...formData,
+      nombre,
+      apellido,
+      fecha_nacimiento: fechaNacimiento,
+      telefono,
+      email_contacto: email,
+      direccion,
+      club: clubId ? String(clubId) : formData.club,
+      socio_id: '',
+    };
+    setClubNombreVinculado(clubNombre);
+    setFormData(datosActualizados);
+    setPersonaVinculada(personaId);
+    setCedulaVerification({ show: false, personaId: null, nombre: '', apellido: '', fechaNacimiento: '', telefono: '', email: '', direccion: '', clubId: null, clubNombre: '', edad: null });
+    handleSubmit(new Event('submit') as any, personaId, datosActualizados);
+  };
+
+  const cancelarVinculacion = () => {
+    setCedulaVerification({ show: false, personaId: null, nombre: '', apellido: '', fechaNacimiento: '', telefono: '', email: '', direccion: '', clubId: null, clubNombre: '', edad: null });
+    setClubNombreVinculado('');
+  };
+
   const handleFotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0] || null;
     setFotoFile(file);
@@ -124,13 +271,15 @@ export function DeportistaFormPage() {
     }
   };
 
-  const validate = (): boolean => {
+  const validate = (data?: typeof formData): boolean => {
+    const d = data ?? formData;
     const newErrors: Record<string, string> = {};
 
-    if (formData.nombre.trim().length < 2) newErrors.nombre = 'El nombre debe tener al menos 2 caracteres';
-    if (formData.apellido.trim().length < 2) newErrors.apellido = 'El apellido debe tener al menos 2 caracteres';
-    if (!formData.fecha_nacimiento) newErrors.fecha_nacimiento = 'La fecha de nacimiento es requerida';
-    if (mayorEdadTelefono && formData.telefono.trim().length < 6) newErrors.telefono = 'El teléfono es requerido (mínimo 6 caracteres)';
+    if (d.nombre.trim().length < 2) newErrors.nombre = 'El nombre debe tener al menos 2 caracteres';
+    if (d.apellido.trim().length < 2) newErrors.apellido = 'El apellido debe tener al menos 2 caracteres';
+    if (!d.fecha_nacimiento) newErrors.fecha_nacimiento = 'La fecha de nacimiento es requerida';
+    if (!d.club) newErrors.club = 'Debe seleccionar un club';
+    if (mayorEdadTelefono && d.telefono.trim().length < 6) newErrors.telefono = 'El teléfono es requerido (mínimo 6 caracteres)';
 
     representantes.forEach((rep, i) => {
       const prefix = `rep${i}`;
@@ -144,9 +293,10 @@ export function DeportistaFormPage() {
     return Object.keys(newErrors).length === 0;
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent, personaIdExistente?: number | null, data?: typeof formData) => {
     e.preventDefault();
-    if (!validate()) return;
+    const d = data ?? formData;
+    if (!validate(d)) return;
 
     const tipoRep: 'legal' | 'emergencia' = esMenor ? 'legal' : 'emergencia';
     const reps = representantes.map((r, i) => ({
@@ -156,8 +306,10 @@ export function DeportistaFormPage() {
     }));
 
     createMutation.mutate({
-      ...formData,
-      club: formData.club ? Number(formData.club) : null,
+      ...d,
+      club: d.club ? Number(d.club) : null,
+      socio_id: d.socio_id ? Number(d.socio_id) : null,
+      persona_id_existente: personaIdExistente ?? null,
       representantes: reps,
       foto: fotoFile,
     });
@@ -213,6 +365,7 @@ export function DeportistaFormPage() {
                 value={formData.nombre}
                 onChange={(e) => setFormData({ ...formData, nombre: e.target.value })}
                 className={inputClass('nombre')}
+                disabled={!!personaVinculada}
                 required
               />
               {errors.nombre && <p className="text-xs text-red-500 mt-1">{errors.nombre}</p>}
@@ -225,6 +378,7 @@ export function DeportistaFormPage() {
                 value={formData.apellido}
                 onChange={(e) => setFormData({ ...formData, apellido: e.target.value })}
                 className={inputClass('apellido')}
+                disabled={!!personaVinculada}
                 required
               />
               {errors.apellido && <p className="text-xs text-red-500 mt-1">{errors.apellido}</p>}
@@ -241,6 +395,7 @@ export function DeportistaFormPage() {
                 value={formData.fecha_nacimiento}
                 onChange={(e) => setFormData({ ...formData, fecha_nacimiento: e.target.value })}
                 className={inputClass('fecha_nacimiento')}
+                disabled={!!personaVinculada}
                 required
               />
               {errors.fecha_nacimiento && (
@@ -248,6 +403,25 @@ export function DeportistaFormPage() {
               )}
             </div>
 
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">
+                Número de Documento
+              </label>
+              <input
+                type="text"
+                value={formData.numero_documento}
+                onChange={(e) => handleCedulaChange(e.target.value)}
+                className={inputClass('numero_documento')}
+                placeholder="Cédula o documento de identidad"
+                disabled={!!personaVinculada}
+              />
+              {errors.numero_documento && (
+                <p className="text-xs text-red-500 mt-1">{errors.numero_documento}</p>
+              )}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-sm font-medium text-slate-700 mb-1">
                 Tipo de Sangre
@@ -269,21 +443,69 @@ export function DeportistaFormPage() {
 
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-1">
-              Club
+              Club *
             </label>
-            <select
-              value={formData.club}
-              onChange={(e) => setFormData({ ...formData, club: e.target.value })}
-              className={inputClass()}
-            >
-              <option value="">Sin club</option>
-              {clubes.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.nombre}
-                </option>
-              ))}
-            </select>
+            {personaVinculada ? (
+              <input
+                type="text"
+                value={clubNombreVinculado || formData.club}
+                className="w-full p-3 border border-slate-200 rounded-lg bg-slate-50 text-slate-600"
+                disabled
+              />
+            ) : (
+              <>
+              <select
+                value={formData.club}
+                onChange={(e) => setFormData({ ...formData, club: e.target.value, socio_id: '' })}
+                className={inputClass('club')}
+              >
+                <option value="">Seleccionar club...</option>
+                {clubes.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.nombre}
+                  </option>
+                ))}
+              </select>
+              {errors.club && <p className="text-xs text-red-500 mt-1">{errors.club}</p>}
+              </>
+            )}
           </div>
+
+          {!esLigaCantonal && (personaVinculada ? (
+            <div className="bg-blue-50 border border-blue-200 rounded-lg p-3">
+              <p className="text-sm text-blue-700">
+                Este deportista es su propio socio responsable (auto-registrado).
+              </p>
+            </div>
+          ) : (
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">
+                Socio Asociado
+              </label>
+              <select
+                value={socioClubFilter}
+                onChange={(e) => setSocioClubFilter(e.target.value)}
+                className="w-full p-2 border border-slate-200 rounded-lg text-xs text-slate-600 mb-1.5 bg-slate-50"
+              >
+                <option value="">Todos los clubes</option>
+                {clubes.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.nombre}
+                  </option>
+                ))}
+              </select>
+              <SearchableSelect
+                options={socioOptions}
+                value={formData.socio_id ? Number(formData.socio_id) : null}
+                onChange={(id) =>
+                  setFormData({ ...formData, socio_id: id ? String(id) : '' })
+                }
+                placeholder="Buscar socio por nombre..."
+                nullLabel="Sin socio asociado"
+                className={inputClass()}
+              />
+            </div>
+          ))}
 
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-1">
@@ -295,6 +517,7 @@ export function DeportistaFormPage() {
               onChange={(e) => setFormData({ ...formData, direccion: e.target.value })}
               className={inputClass()}
               placeholder="Calle, número, colonia, ciudad..."
+              disabled={!!personaVinculada}
             />
           </div>
 
@@ -308,6 +531,7 @@ export function DeportistaFormPage() {
               onChange={(e) => setFormData({ ...formData, email_contacto: e.target.value })}
               className={inputClass()}
               placeholder="correo@ejemplo.com"
+              disabled={!!personaVinculada}
             />
           </div>
 
@@ -322,6 +546,7 @@ export function DeportistaFormPage() {
                 onChange={(e) => setFormData({ ...formData, telefono: e.target.value })}
                 className={inputClass('telefono')}
                 placeholder="Ej: 5512345678"
+                disabled={!!personaVinculada}
                 required
               />
               {errors.telefono && <p className="text-xs text-red-500 mt-1">{errors.telefono}</p>}
@@ -484,6 +709,20 @@ export function DeportistaFormPage() {
           {createMutation.isPending ? 'Guardando...' : 'Crear Deportista'}
         </button>
       </form>
+
+      <ConfirmModal
+        show={cedulaVerification.show}
+        onConfirm={confirmarVinculacion}
+        onClose={cancelarVinculacion}
+        title="Persona encontrada en el sistema"
+        message={`La cédula ${formData.numero_documento} pertenece a ${cedulaVerification.nombre} ${cedulaVerification.apellido} (${cedulaVerification.edad} años), quien ya está registrado como socio.`}
+        warningText="¿Desea vincular esta persona existente como deportista en lugar de crear una nueva?"
+        confirmLabel="Sí, vincular como deportista"
+        cancelLabel="No, cancelar"
+        variant="info"
+        isPending={createMutation.isPending}
+        requireConfirmationText={false}
+      />
     </div>
   );
 }

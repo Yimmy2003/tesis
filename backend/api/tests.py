@@ -4,16 +4,16 @@ from rest_framework.test import APITestCase
 from rest_framework import status
 from datetime import date, timedelta
 
-from .models import Usuario, Deportista, Tiempo, ConfigPago
+from .models import Usuario, Persona, Deportista, Tiempo, ConfigPago, Socio, Club, PertenenciaSocioClub, SocioDeportista, PagoHistorial
 
 
 class DeportistaModelTest(TestCase):
     def setUp(self):
-        self.deportista = Deportista.objects.create(
-            nombre="Juan",
-            apellido="Perez",
+        self.persona = Persona.objects.create(
+            nombre="Juan", apellido="Perez",
             fecha_nacimiento=date(2010, 5, 15)
         )
+        self.deportista = Deportista.objects.create(persona=self.persona)
 
     def test_calcular_edad(self):
         self.assertEqual(self.deportista.get_edad(), 16)
@@ -22,8 +22,8 @@ class DeportistaModelTest(TestCase):
         self.assertEqual(self.deportista.get_categoria(), '15-17')
 
     def test_categoria_menor_6(self):
-        self.deportista.fecha_nacimiento = date.today() - timedelta(days=365 * 4)
-        self.deportista.save()
+        self.persona.fecha_nacimiento = date.today() - timedelta(days=365 * 4)
+        self.persona.save()
         self.assertEqual(self.deportista.get_categoria(), 'menor')
 
 
@@ -116,11 +116,12 @@ class DeportistaAPITest(APITestCase):
             rol='admin'
         )
         self.client.force_authenticate(user=self.admin)
-        self.deportista = Deportista.objects.create(
-            nombre="Juan",
-            apellido="Perez",
+        self.club = Club.objects.create(nombre='Club Test', direccion='Dir', activo=True)
+        self.persona = Persona.objects.create(
+            nombre="Juan", apellido="Perez",
             fecha_nacimiento=date(2010, 5, 15)
         )
+        self.deportista = Deportista.objects.create(persona=self.persona)
 
     def test_listar_deportistas(self):
         response = self.client.get('/api/deportistas/')
@@ -130,10 +131,20 @@ class DeportistaAPITest(APITestCase):
         data = {
             'nombre': 'Maria',
             'apellido': 'Garcia',
-            'fecha_nacimiento': '2015-03-20'
+            'fecha_nacimiento': '2015-03-20',
+            'club': self.club.id,
         }
         response = self.client.post('/api/deportistas/', data)
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+
+    def test_crear_deportista_sin_club_rechaza(self):
+        data = {
+            'nombre': 'SinClub', 'apellido': 'Test',
+            'fecha_nacimiento': '2015-03-20',
+        }
+        response = self.client.post('/api/deportistas/', data)
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('club', response.data)
 
     def test_filtrar_por_novato(self):
         response = self.client.get('/api/deportistas/?es_novato=true')
@@ -149,11 +160,11 @@ class TiempoAPITest(APITestCase):
             rol='admin'
         )
         self.client.force_authenticate(user=self.admin)
-        self.deportista = Deportista.objects.create(
-            nombre="Juan",
-            apellido="Perez",
+        self.persona = Persona.objects.create(
+            nombre="Juan", apellido="Perez",
             fecha_nacimiento=date(2010, 5, 15)
         )
+        self.deportista = Deportista.objects.create(persona=self.persona)
 
     def test_registrar_tiempo(self):
         data = {
@@ -172,3 +183,1221 @@ class TiempoAPITest(APITestCase):
         }
         response = self.client.post('/api/tiempos/', data)
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+
+class SocioDeportistaAsociacionTest(APITestCase):
+    def setUp(self):
+        self.admin = Usuario.objects.create_user(
+            username='admin@test.com', email='admin@test.com',
+            password='admin123', rol='admin'
+        )
+        self.client.force_authenticate(user=self.admin)
+        self.club = Club.objects.create(nombre='Club Test', direccion='Dir', activo=True)
+        self.persona_socio = Persona.objects.create(
+            nombre='Roberto', apellido='Garcia',
+            fecha_nacimiento=date(1985, 6, 15),
+            cedula='DOC001'
+        )
+        self.socio = Socio.objects.create(persona=self.persona_socio, estado='ACTIVO')
+        self.pertenencia = PertenenciaSocioClub.objects.create(
+            socio=self.socio, club=self.club, estado='ACTIVO'
+        )
+
+    def test_crear_deportista_con_socio_id(self):
+        data = {
+            'nombre': 'Juan', 'apellido': 'Garcia',
+            'fecha_nacimiento': '2015-03-20',
+            'socio_id': self.socio.id,
+            'club': self.club.id,
+        }
+        response = self.client.post('/api/deportistas/', data)
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        dep = Deportista.objects.get(id=response.data['id'])
+        vinculo = SocioDeportista.objects.filter(deportista=dep, activo=True).first()
+        self.assertIsNotNone(vinculo)
+        self.assertEqual(vinculo.socio.socio.id, self.socio.id)
+        self.assertEqual(vinculo.tipo_responsabilidad, 'PROPIO')
+        self.assertTrue(vinculo.es_responsable_principal)
+
+    def test_crear_deportista_sin_socio(self):
+        data = {
+            'nombre': 'Ana', 'apellido': 'Lopez',
+            'fecha_nacimiento': '2012-08-20',
+            'club': self.club.id,
+        }
+        response = self.client.post('/api/deportistas/', data)
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        dep = Deportista.objects.get(id=response.data['id'])
+        self.assertFalse(SocioDeportista.objects.filter(deportista=dep, activo=True).exists())
+
+    def test_socio_multiples_deportistas(self):
+        deportistas_data = [
+            {'nombre': 'Hijo1', 'apellido': 'Garcia', 'fecha_nacimiento': '2010-01-01', 'socio_id': self.socio.id, 'club': self.club.id},
+            {'nombre': 'Hijo2', 'apellido': 'Garcia', 'fecha_nacimiento': '2012-05-15', 'socio_id': self.socio.id, 'club': self.club.id},
+            {'nombre': 'Hijo3', 'apellido': 'Garcia', 'fecha_nacimiento': '2015-09-20', 'socio_id': self.socio.id, 'club': self.club.id},
+        ]
+        for data in deportistas_data:
+            response = self.client.post('/api/deportistas/', data)
+            self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+
+
+class MesCorrespondienteTest(APITestCase):
+    """Tests for mes_correspondiente field and meses_adeudados logic."""
+
+    def setUp(self):
+        self.admin = Usuario.objects.create_user(
+            username='admin@test.com', email='admin@test.com',
+            password='admin123', rol='admin'
+        )
+        self.client.force_authenticate(user=self.admin)
+        self.club = Club.objects.create(nombre='Club Test', direccion='Dir', activo=True)
+        self.config = ConfigPago.objects.create(monto_mensual=50.00)
+        persona = Persona.objects.create(
+            nombre='Carlos', apellido='Meses',
+            fecha_nacimiento=date(2010, 3, 15)
+        )
+        self.novato = Deportista.objects.create(
+            persona=persona, club=self.club,
+            es_novato=True, fecha_entrada_novato=timezone.now()
+        )
+
+    def test_mes_correspondiente_guardado_en_historial(self):
+        mes_pasado = str((timezone.now() - timedelta(days=35)).date().replace(day=1))
+        self.client.post(
+            f'/api/deportistas/{self.novato.id}/pagar/',
+            {'monto': 50, 'mes_correspondiente': mes_pasado}, format='json'
+        )
+        pago = PagoHistorial.objects.first()
+        self.assertEqual(str(pago.mes_correspondiente), mes_pasado)
+
+    def test_rechaza_duplicado_mismo_mes(self):
+        mes_pasado = str((timezone.now() - timedelta(days=35)).date().replace(day=1))
+        self.client.post(
+            f'/api/deportistas/{self.novato.id}/pagar/',
+            {'monto': 50, 'mes_correspondiente': mes_pasado}, format='json'
+        )
+        resp = self.client.post(
+            f'/api/deportistas/{self.novato.id}/pagar/',
+            {'monto': 50, 'mes_correspondiente': mes_pasado}, format='json'
+        )
+        self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_permite_reintento_mismo_mes_tras_anulacion(self):
+        """El escenario clave: anular un pago de marzo y volver a pagar marzo."""
+        mes_pasado = str((timezone.now() - timedelta(days=35)).date().replace(day=1))
+        # 1. Registrar pago para el mes
+        self.client.post(
+            f'/api/deportistas/{self.novato.id}/pagar/',
+            {'monto': 50, 'mes_correspondiente': mes_pasado}, format='json'
+        )
+        pago = PagoHistorial.objects.first()
+        self.assertFalse(pago.anulado)
+        # 2. Anular el pago
+        self.client.patch(
+            f'/api/pagos/{pago.id}/anular/',
+            {'motivo_anulacion': 'Error de registro'}, format='json'
+        )
+        pago.refresh_from_db()
+        self.assertTrue(pago.anulado)
+        # 3. Volver a registrar pago para el mismo mes
+        resp = self.client.post(
+            f'/api/deportistas/{self.novato.id}/pagar/',
+            {'monto': 50, 'mes_correspondiente': mes_pasado}, format='json'
+        )
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.assertTrue(resp.data['success'])
+        # 4. Verificar que ahora hay 2 pagos para ese mes, pero solo 1 no anulado
+        pagos_mes = PagoHistorial.objects.filter(
+            Deportista=self.novato, mes_correspondiente=mes_pasado
+        )
+        self.assertEqual(pagos_mes.count(), 2)
+        self.assertEqual(pagos_mes.filter(anulado=False).count(), 1)
+
+    def test_meses_adeudados_novato_sin_pagos(self):
+        resp = self.client.get(f'/api/deportistas/{self.novato.id}/meses_adeudados/')
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.assertGreater(resp.data['total'], 0)
+        self.assertTrue(resp.data['es_novato'])
+
+    def test_meses_adeudados_nadador_vacio(self):
+        self.novato.es_novato = False
+        self.novato.save()
+        resp = self.client.get(f'/api/deportistas/{self.novato.id}/meses_adeudados/')
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(resp.data['total'], 0)
+        self.assertFalse(resp.data['es_novato'])
+
+    def test_meses_adeudados_con_pago_parcial(self):
+        mes_pasado = str((timezone.now() - timedelta(days=35)).date().replace(day=1))
+        self.client.post(
+            f'/api/deportistas/{self.novato.id}/pagar/',
+            {'monto': 50, 'mes_correspondiente': mes_pasado}, format='json'
+        )
+        resp = self.client.get(f'/api/deportistas/{self.novato.id}/meses_adeudados/')
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.assertNotIn(mes_pasado, resp.data['meses_adeudados'])
+
+    def test_promocion_con_deuda_pendiente_fija_historico(self):
+        mes_pasado = str((timezone.now() - timedelta(days=35)).date().replace(day=1))
+        # Pago solo para un mes
+        self.client.post(
+            f'/api/deportistas/{self.novato.id}/pagar/',
+            {'monto': 50, 'mes_correspondiente': mes_pasado}, format='json'
+        )
+        # Promover a nadador
+        resp = self.client.patch(
+            f'/api/deportistas/{self.novato.id}/novato/',
+            {'action': 'promover'}, format='json'
+        )
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.novato.refresh_from_db()
+        self.assertFalse(self.novato.es_novato)
+        # Nadador: meses_adeudados retorna vacío
+        resp = self.client.get(f'/api/deportistas/{self.novato.id}/meses_adeudados/')
+        self.assertEqual(resp.data['total'], 0)
+        # Pago sigue en historial como registro
+        pagos = PagoHistorial.objects.filter(Deportista=self.novato)
+        self.assertEqual(pagos.count(), 1)
+
+    def test_serializer_incluye_meses_adeudados(self):
+        resp = self.client.get(f'/api/deportistas/{self.novato.id}/')
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.assertIn('meses_adeudados', resp.data)
+        self.assertIn('meses_adeudados_count', resp.data)
+        self.assertIsInstance(resp.data['meses_adeudados'], list)
+
+    def test_pago_a_nadador_rechaza(self):
+        self.novato.es_novato = False
+        self.novato.save()
+        mes_pasado = str((timezone.now() - timedelta(days=35)).date().replace(day=1))
+        resp = self.client.post(
+            f'/api/deportistas/{self.novato.id}/pagar/',
+            {'monto': 50, 'mes_correspondiente': mes_pasado}, format='json'
+        )
+        self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)
+
+
+class TransicionNovatoNadadorTest(APITestCase):
+    """Escenario completo: novato con pagos → promovido a nadador."""
+
+    def setUp(self):
+        self.admin = Usuario.objects.create_user(
+            username='admin@test.com', email='admin@test.com',
+            password='admin123', rol='admin'
+        )
+        self.client.force_authenticate(user=self.admin)
+        self.club = Club.objects.create(nombre='Club Test', direccion='Dir', activo=True)
+        self.config = ConfigPago.objects.create(monto_mensual=50.00)
+        persona = Persona.objects.create(
+            nombre='Carlos', apellido='Transicion',
+            fecha_nacimiento=date(2010, 3, 15)
+        )
+        self.deportista = Deportista.objects.create(
+            persona=persona, club=self.club,
+            es_novato=True, fecha_entrada_novato=timezone.now()
+        )
+
+    def test_escenario_completo_transicion(self):
+        # Novato started 3 months ago so past months are valid
+        entrada = timezone.now() - timedelta(days=90)
+        self.deportista.fecha_entrada_novato = entrada
+        self.deportista.save(update_fields=['fecha_entrada_novato'])
+        base = entrada.date().replace(day=1)
+        def mes_offset(m):
+            total = base.month + m
+            y = base.year + (total - 1) // 12
+            m_adj = (total - 1) % 12 + 1
+            return base.replace(year=y, month=m_adj)
+        mes1 = str(base)
+        mes2 = str(mes_offset(1))
+        mes3 = str(mes_offset(2))
+        # FASE 1: Registrar 3 pagos como novato
+        self.client.post(
+            f'/api/deportistas/{self.deportista.id}/pagar/',
+            {'monto': 50, 'mes_correspondiente': mes1}, format='json'
+        )
+        self.client.post(
+            f'/api/deportistas/{self.deportista.id}/pagar/',
+            {'monto': 50, 'mes_correspondiente': mes2}, format='json'
+        )
+        self.client.post(
+            f'/api/deportistas/{self.deportista.id}/pagar/',
+            {'monto': 50, 'mes_correspondiente': mes3}, format='json'
+        )
+        self.assertEqual(PagoHistorial.objects.filter(Deportista=self.deportista).count(), 3)
+
+        # FASE 2: Verificar estado como novato con pago reciente
+        self.deportista.refresh_from_db()
+        self.assertTrue(self.deportista.es_novato)
+        self.assertTrue(self.deportista.pago_al_dia())
+
+        # Simular pago viejo (>30 días)
+        self.deportista.ultimo_pago_fecha = timezone.now() - timedelta(days=40)
+        self.deportista.save(update_fields=['ultimo_pago_fecha'])
+        self.assertFalse(self.deportista.pago_al_dia())
+
+        # RESTAURAR pago reciente para la transición
+        self.deportista.ultimo_pago_fecha = timezone.now() - timedelta(days=2)
+        self.deportista.save(update_fields=['ultimo_pago_fecha'])
+
+        # FASE 3: Promover a nadador
+        resp = self.client.patch(
+            f'/api/deportistas/{self.deportista.id}/novato/',
+            {'action': 'promover'}, format='json'
+        )
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.deportista.refresh_from_db()
+        self.assertFalse(self.deportista.es_novato)
+        self.assertIsNone(self.deportista.fecha_entrada_novato)
+
+        # FASE 4: pago_al_dia() siempre True para nadador
+        self.assertTrue(self.deportista.pago_al_dia())
+        # Verificar incluso con ultimo_pago_fecha viejo
+        self.deportista.ultimo_pago_fecha = timezone.now() - timedelta(days=200)
+        self.deportista.save(update_fields=['ultimo_pago_fecha'])
+        self.assertTrue(self.deportista.pago_al_dia())
+
+        # FASE 5: Historial sigue visible
+        historial = PagoHistorial.objects.filter(Deportista=self.deportista)
+        self.assertEqual(historial.count(), 3)
+        for pago in historial:
+            self.assertFalse(pago.anulado)
+
+        # FASE 6: Serializer retorna estado_pago=True (nadador = al día)
+        resp = self.client.get(f'/api/deportistas/{self.deportista.id}/')
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.assertTrue(resp.data['estado_pago'])
+
+        # FASE 7: Intentar pagar al nadador rechaza
+        # Use a month that doesn't have a valid payment to avoid duplicate check
+        mes_futuro = str(mes_offset(3))
+        resp = self.client.post(
+            f'/api/deportistas/{self.deportista.id}/pagar/',
+            {'monto': 50, 'mes_correspondiente': mes_futuro}, format='json'
+        )
+        self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('nadadores', str(resp.data))
+
+        # FASE 8: No aparece en pagos_novatos
+        resp = self.client.get('/api/deportistas/pagos_novatos/')
+        nombres = [n['nombre'] for n in resp.data]
+        self.assertNotIn('Carlos Transicion', nombres)
+
+
+class PagoModuleTest(APITestCase):
+    """Comprehensive tests for the payment module."""
+
+    def setUp(self):
+        self.admin = Usuario.objects.create_user(
+            username='admin@test.com', email='admin@test.com',
+            password='admin123', rol='admin'
+        )
+        self.profesor = Usuario.objects.create_user(
+            username='profesor@test.com', email='profesor@test.com',
+            password='profesor123', rol='profesor'
+        )
+        self.client.force_authenticate(user=self.admin)
+        self.club = Club.objects.create(nombre='Club Test', direccion='Dir', activo=True)
+        self.config = ConfigPago.objects.create(monto_mensual=50.00)
+        self.persona = Persona.objects.create(
+            nombre='Juan', apellido='Novato',
+            fecha_nacimiento=date(2010, 5, 15)
+        )
+        self.novato = Deportista.objects.create(
+            persona=self.persona, club=self.club,
+            es_novato=True, fecha_entrada_novato=timezone.now(),
+            estado_pago=False
+        )
+
+    # --- pagar() tests ---
+
+    def test_pagar_novato_exitoso(self):
+        response = self.client.post(
+            f'/api/deportistas/{self.novato.id}/pagar/',
+            {'monto': 50, 'metodo_pago': 'efectivo', 'mes_correspondiente': str((timezone.now() - timedelta(days=35)).date().replace(day=1))},
+            format='json'
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(response.data['success'])
+        self.novato.refresh_from_db()
+        self.assertTrue(self.novato.estado_pago)
+        self.assertEqual(float(self.novato.ultimo_pago_monto), 50.0)
+        self.assertIsNotNone(self.novato.ultimo_pago_fecha)
+        self.assertEqual(PagoHistorial.objects.count(), 1)
+
+    def test_pagar_crea_historial(self):
+        self.client.post(
+            f'/api/deportistas/{self.novato.id}/pagar/',
+            {'monto': 50, 'metodo_pago': 'transferencia', 'numero_comprobante': 'REF-001', 'mes_correspondiente': str((timezone.now() - timedelta(days=35)).date().replace(day=1))},
+            format='json'
+        )
+        pago = PagoHistorial.objects.first()
+        self.assertEqual(pago.Deportista_id, self.novato.id)
+        self.assertEqual(float(pago.monto), 50.0)
+        self.assertEqual(pago.metodo_pago, 'transferencia')
+        self.assertEqual(pago.numero_comprobante, 'REF-001')
+        self.assertEqual(pago.usuario, self.admin)
+
+    def test_pagar_inactivo_rechaza(self):
+        self.novato.activo = False
+        self.novato.save()
+        response = self.client.post(
+            f'/api/deportistas/{self.novato.id}/pagar/',
+            {'monto': 50, 'mes_correspondiente': str((timezone.now() - timedelta(days=35)).date().replace(day=1))}, format='json'
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_pagar_nadador_rechaza(self):
+        self.novato.es_novato = False
+        self.novato.save()
+        response = self.client.post(
+            f'/api/deportistas/{self.novato.id}/pagar/',
+            {'monto': 50, 'mes_correspondiente': str((timezone.now() - timedelta(days=35)).date().replace(day=1))}, format='json'
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_pagar_monto_cero_rechaza(self):
+        response = self.client.post(
+            f'/api/deportistas/{self.novato.id}/pagar/',
+            {'monto': 0, 'mes_correspondiente': str((timezone.now() - timedelta(days=35)).date().replace(day=1))}, format='json'
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_pagar_multiples_pagos(self):
+        # Use past months so they don't get rejected as future
+        mes1 = str(timezone.now().date().replace(day=1))
+        mes2 = str((timezone.now() - timedelta(days=35)).date().replace(day=1))
+        self.client.post(
+            f'/api/deportistas/{self.novato.id}/pagar/',
+            {'monto': 50, 'mes_correspondiente': mes1}, format='json'
+        )
+        self.client.post(
+            f'/api/deportistas/{self.novato.id}/pagar/',
+            {'monto': 75, 'mes_correspondiente': mes2}, format='json'
+        )
+        self.assertEqual(PagoHistorial.objects.count(), 2)
+        self.novato.refresh_from_db()
+        self.assertEqual(float(self.novato.ultimo_pago_monto), 75.0)
+
+    # --- Vencimiento automático ---
+
+    def test_novato_sin_pago_no_al_dia(self):
+        self.assertFalse(self.novato.pago_al_dia())
+
+    def test_novato_con_pago_reciente_al_dia(self):
+        self.novato.ultimo_pago_fecha = timezone.now()
+        self.novato.save()
+        self.assertTrue(self.novato.pago_al_dia())
+
+    def test_novato_con_pago_viejo_no_al_dia(self):
+        self.novato.ultimo_pago_fecha = timezone.now() - timedelta(days=31)
+        self.novato.save()
+        self.assertFalse(self.novato.pago_al_dia())
+
+    def test_nadador_no_necesita_pago(self):
+        self.novato.es_novato = False
+        self.novato.save()
+        self.assertTrue(self.novato.pago_al_dia())
+
+    def test_serializer_estado_pago_dinamico(self):
+        self.novato.ultimo_pago_fecha = timezone.now() - timedelta(days=60)
+        self.novato.save()
+        response = self.client.get(f'/api/deportistas/{self.novato.id}/')
+        self.assertFalse(response.data['estado_pago'])
+
+    # --- pagos_novatos endpoint ---
+
+    def test_pagos_novatos_lista(self):
+        response = self.client.get('/api/deportistas/pagos_novatos/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(response.data), 1)
+
+    def test_pagos_novatos_solo_admin(self):
+        self.client.force_authenticate(user=self.profesor)
+        response = self.client.get('/api/deportistas/pagos_novatos/')
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    # --- PagoHistorialViewSet ---
+
+    def test_historial_list(self):
+        PagoHistorial.objects.create(
+            Deportista=self.novato, monto=50, usuario=self.admin,
+            mes_correspondiente=timezone.now().date().replace(day=1)
+        )
+        response = self.client.get('/api/pagos/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(response.data), 1)
+
+    def test_historial_por_deportista(self):
+        PagoHistorial.objects.create(
+            Deportista=self.novato, monto=50, usuario=self.admin,
+            mes_correspondiente=timezone.now().date().replace(day=1)
+        )
+        response = self.client.get(f'/api/pagos/por_deportista/?deportista_id={self.novato.id}')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(response.data), 1)
+
+    def test_historial_create_actualiza_deportista(self):
+        response = self.client.post('/api/pagos/', {
+            'Deportista': self.novato.id,
+            'monto': 60,
+            'mes_correspondiente': str(timezone.now().date().replace(day=1)),
+            'metodo_pago': 'efectivo',
+        }, format='json')
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.novato.refresh_from_db()
+        self.assertTrue(self.novato.estado_pago)
+        self.assertEqual(float(self.novato.ultimo_pago_monto), 60.0)
+
+    def test_historial_create_nadador_rechaza(self):
+        self.novato.es_novato = False
+        self.novato.save()
+        response = self.client.post('/api/pagos/', {
+            'Deportista': self.novato.id,
+            'monto': 60,
+            'mes_correspondiente': str(timezone.now().date().replace(day=1)),
+        }, format='json')
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_historial_delete_admin_only(self):
+        pago = PagoHistorial.objects.create(
+            Deportista=self.novato, monto=50, usuario=self.admin,
+            mes_correspondiente=timezone.now().date().replace(day=1)
+        )
+        response = self.client.delete(f'/api/pagos/{pago.id}/')
+        self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
+
+    # --- ConfigPago ---
+
+    def test_config_pago_get(self):
+        response = self.client.get('/api/config-pago/config/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(float(response.data['monto_mensual']), 50.0)
+
+    def test_config_pago_update(self):
+        response = self.client.patch(
+            '/api/config-pago/config/',
+            {'monto_mensual': 75.00},
+            format='json'
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.config.refresh_from_db()
+        self.assertEqual(float(self.config.monto_mensual), 75.00)
+
+    def test_config_pago_monto_negativo_rechaza(self):
+        response = self.client.patch(
+            '/api/config-pago/config/',
+            {'monto_mensual': -10},
+            format='json'
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_resumen_financiero_vacio(self):
+        response = self.client.get('/api/pagos/resumen_financiero/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['total_general'], 0)
+        self.assertEqual(response.data['por_mes'], [])
+
+    def test_resumen_financiero_con_datos(self):
+        PagoHistorial.objects.create(
+            Deportista=self.novato, monto=50, metodo_pago='efectivo', usuario=self.admin,
+            fecha_pago=timezone.now() - timedelta(days=10),
+            mes_correspondiente=(timezone.now() - timedelta(days=10)).date().replace(day=1)
+        )
+        PagoHistorial.objects.create(
+            Deportista=self.novato, monto=75, metodo_pago='transferencia', usuario=self.admin,
+            fecha_pago=timezone.now() - timedelta(days=5),
+            mes_correspondiente=(timezone.now() - timedelta(days=5)).date().replace(day=1)
+        )
+        response = self.client.get('/api/pagos/resumen_financiero/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(float(response.data['total_general']), 125.0)
+        self.assertEqual(len(response.data['por_metodo']), 2)
+
+    def test_anular_pago(self):
+        pago = PagoHistorial.objects.create(
+            Deportista=self.novato, monto=50, usuario=self.admin,
+            mes_correspondiente=timezone.now().date().replace(day=1)
+        )
+        response = self.client.patch(
+            f'/api/pagos/{pago.id}/anular/',
+            {'motivo_anulacion': 'Error en registro'},
+            format='json'
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(response.data['anulado'])
+        self.assertEqual(response.data['motivo_anulacion'], 'Error en registro')
+
+    def test_anular_pago_recalcula_estado_unico_pago(self):
+        mes_pasado = str((timezone.now() - timedelta(days=35)).date().replace(day=1))
+        self.client.post(
+            f'/api/deportistas/{self.novato.id}/pagar/',
+            {'monto': 50, 'mes_correspondiente': mes_pasado}, format='json'
+        )
+        self.novato.refresh_from_db()
+        self.assertTrue(self.novato.estado_pago)
+        self.assertIsNotNone(self.novato.ultimo_pago_fecha)
+        pago = PagoHistorial.objects.filter(Deportista=self.novato).first()
+        self.client.patch(
+            f'/api/pagos/{pago.id}/anular/',
+            {'motivo_anulacion': 'Duplicado'},
+            format='json'
+        )
+        self.novato.refresh_from_db()
+        self.assertFalse(self.novato.estado_pago)
+        self.assertIsNone(self.novato.ultimo_pago_fecha)
+        self.assertIsNone(self.novato.ultimo_pago_monto)
+
+    def test_anular_pago_recalcula_estado_con_pago_anterior(self):
+        mes_pasado1 = str((timezone.now() - timedelta(days=65)).date().replace(day=1))
+        mes_pasado2 = str((timezone.now() - timedelta(days=35)).date().replace(day=1))
+        self.novato.ultimo_pago_fecha = timezone.now() - timedelta(days=40)
+        self.novato.ultimo_pago_monto = 60
+        self.novato.estado_pago = True
+        self.novato.save()
+        pago_nuevo = PagoHistorial.objects.create(
+            Deportista=self.novato, monto=50, usuario=self.admin,
+            fecha_pago=timezone.now() - timedelta(days=2),
+            mes_correspondiente=mes_pasado1
+        )
+        self.client.post(
+            f'/api/deportistas/{self.novato.id}/pagar/',
+            {'monto': 75, 'mes_correspondiente': mes_pasado2}, format='json'
+        )
+        self.novato.refresh_from_db()
+        self.assertEqual(float(self.novato.ultimo_pago_monto), 75.0)
+        pagos = list(PagoHistorial.objects.filter(Deportista=self.novato).order_by('-fecha_pago'))
+        pago_mas_reciente = pagos[0]
+        self.client.patch(
+            f'/api/pagos/{pago_mas_reciente.id}/anular/',
+            {'motivo_anulacion': 'Error'},
+            format='json'
+        )
+        self.novato.refresh_from_db()
+        self.assertTrue(self.novato.estado_pago)
+        self.assertEqual(float(self.novato.ultimo_pago_monto), 50.0)
+
+    def test_historial_muestra_campos_anulado(self):
+        pago = PagoHistorial.objects.create(
+            Deportista=self.novato, monto=50, usuario=self.admin,
+            anulado=True, motivo_anulacion='Duplicado',
+            mes_correspondiente=timezone.now().date().replace(day=1)
+        )
+        response = self.client.get(f'/api/pagos/por_deportista/?deportista_id={self.novato.id}')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(response.data[0]['anulado'])
+        self.assertEqual(response.data[0]['motivo_anulacion'], 'Duplicado')
+
+    def test_resumen_financiero_excluye_anulados(self):
+        PagoHistorial.objects.create(
+            Deportista=self.novato, monto=100, usuario=self.admin,
+            mes_correspondiente=timezone.now().date().replace(day=1)
+        )
+        PagoHistorial.objects.create(
+            Deportista=self.novato, monto=50, usuario=self.admin, anulado=True,
+            mes_correspondiente=(timezone.now().date().replace(day=1))
+        )
+        response = self.client.get('/api/pagos/resumen_financiero/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(float(response.data['total_general']), 100.0)
+
+    def test_resumen_financiero_semana_y_mes(self):
+        PagoHistorial.objects.create(
+            Deportista=self.novato, monto=30, usuario=self.admin,
+            fecha_pago=timezone.now() - timedelta(days=2),
+            mes_correspondiente=(timezone.now() - timedelta(days=2)).date().replace(day=1)
+        )
+        PagoHistorial.objects.create(
+            Deportista=self.novato, monto=80, usuario=self.admin,
+            fecha_pago=timezone.now() - timedelta(days=15),
+            mes_correspondiente=(timezone.now() - timedelta(days=15)).date().replace(day=1)
+        )
+        response = self.client.get('/api/pagos/resumen_financiero/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertGreaterEqual(response.data['semana']['total'], 30)
+        self.assertGreaterEqual(response.data['mes']['total'], 110)
+
+    def test_anular_ambos_pagos_deja_estado_limpio(self):
+        mes1 = str((timezone.now() - timedelta(days=65)).date().replace(day=1))
+        mes2 = str((timezone.now() - timedelta(days=35)).date().replace(day=1))
+        self.client.post(
+            f'/api/deportistas/{self.novato.id}/pagar/',
+            {'monto': 30, 'metodo_pago': 'efectivo', 'mes_correspondiente': mes1}, format='json'
+        )
+        self.client.post(
+            f'/api/deportistas/{self.novato.id}/pagar/',
+            {'monto': 40, 'metodo_pago': 'efectivo', 'mes_correspondiente': mes2}, format='json'
+        )
+        self.novato.refresh_from_db()
+        self.assertTrue(self.novato.estado_pago)
+        self.assertEqual(float(self.novato.ultimo_pago_monto), 40.0)
+        pagos = list(PagoHistorial.objects.filter(Deportista=self.novato).order_by('fecha_pago'))
+        self.assertEqual(len(pagos), 2)
+        r1 = self.client.patch(
+            f'/api/pagos/{pagos[0].id}/anular/',
+            {'motivo_anulacion': 'Error'}, format='json'
+        )
+        self.assertEqual(r1.status_code, status.HTTP_200_OK)
+        self.novato.refresh_from_db()
+        self.assertTrue(self.novato.estado_pago)
+        self.assertEqual(float(self.novato.ultimo_pago_monto), 40.0)
+        r2 = self.client.patch(
+            f'/api/pagos/{pagos[1].id}/anular/',
+            {'motivo_anulacion': 'Duplicado'}, format='json'
+        )
+        self.assertEqual(r2.status_code, status.HTTP_200_OK)
+        self.novato.refresh_from_db()
+        self.assertFalse(self.novato.estado_pago)
+        self.assertIsNone(self.novato.ultimo_pago_fecha)
+        self.assertIsNone(self.novato.ultimo_pago_monto)
+        r3 = self.client.post(
+            f'/api/deportistas/{self.novato.id}/pagar/',
+            {'monto': 50, 'metodo_pago': 'efectivo', 'mes_correspondiente': mes2}, format='json'
+        )
+        self.assertEqual(r3.status_code, status.HTTP_200_OK)
+        self.novato.refresh_from_db()
+        self.assertTrue(self.novato.estado_pago)
+        self.assertEqual(float(self.novato.ultimo_pago_monto), 50.0)
+
+
+class NovatoFlowTest(APITestCase):
+    """Tests for the novato lifecycle: born-novato, review after 180 days, promote."""
+
+    def setUp(self):
+        self.admin = Usuario.objects.create_user(
+            username='admin@test.com', email='admin@test.com',
+            password='admin123', rol='admin'
+        )
+        self.client.force_authenticate(user=self.admin)
+        self.club = Club.objects.create(nombre='Club Test', direccion='Dir', activo=True)
+
+    def test_new_deportista_is_novato_by_default(self):
+        data = {
+            'nombre': 'Nuevo', 'apellido': 'Novato',
+            'fecha_nacimiento': '2015-06-15',
+            'club': self.club.id,
+        }
+        response = self.client.post('/api/deportistas/', data)
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        dep = Deportista.objects.get(id=response.data['id'])
+        self.assertTrue(dep.es_novato)
+        self.assertIsNotNone(dep.fecha_entrada_novato)
+
+    def test_new_deportista_requiere_revision_false(self):
+        data = {
+            'nombre': 'Recien', 'apellido': 'Creado',
+            'fecha_nacimiento': '2016-01-10',
+            'club': self.club.id,
+        }
+        response = self.client.post('/api/deportistas/', data)
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        detail = self.client.get(f'/api/deportistas/{response.data["id"]}/')
+        self.assertFalse(detail.data['requiere_revision_novato'])
+
+    def test_old_novato_requiere_revision_true(self):
+        persona = Persona.objects.create(
+            nombre='Viejo', apellido='Novato',
+            fecha_nacimiento=date(2010, 3, 10)
+        )
+        dep = Deportista.objects.create(
+            persona=persona, club=self.club,
+            es_novato=True,
+            fecha_entrada_novato=timezone.now() - timedelta(days=200)
+        )
+        response = self.client.get(f'/api/deportistas/{dep.id}/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(response.data['requiere_revision_novato'])
+
+    def test_promote_sets_novato_false(self):
+        persona = Persona.objects.create(
+            nombre='Para', apellido='Promover',
+            fecha_nacimiento=date(2012, 7, 20)
+        )
+        dep = Deportista.objects.create(
+            persona=persona, club=self.club,
+            es_novato=True,
+            fecha_entrada_novato=timezone.now() - timedelta(days=200)
+        )
+        response = self.client.patch(
+            f'/api/deportistas/{dep.id}/novato/',
+            {'action': 'promover'},
+            format='json'
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        dep.refresh_from_db()
+        self.assertFalse(dep.es_novato)
+        self.assertIsNone(dep.fecha_entrada_novato)
+        self.assertFalse(response.data['requiere_revision_novato'])
+
+    def test_novato_filter_returns_only_novatos(self):
+        persona = Persona.objects.create(
+            nombre='Activo', apellido='Nadador',
+            fecha_nacimiento=date(2011, 5, 5)
+        )
+        Deportista.objects.create(
+            persona=persona, club=self.club,
+            es_novato=False, fecha_entrada_novato=None
+        )
+        response = self.client.get('/api/deportistas/?es_novato=true')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        for dep in response.data['results']:
+            self.assertTrue(dep['es_novato'])
+
+    def test_socio_detail_muestra_todos_los_deportistas(self):
+        persona_socio = Persona.objects.create(
+            nombre='Socio', apellido='Test',
+            fecha_nacimiento=date(1990, 1, 1), cedula='DOC_SD'
+        )
+        socio = Socio.objects.create(persona=persona_socio, estado='ACTIVO')
+        pertenencia = PertenenciaSocioClub.objects.create(
+            socio=socio, club=self.club, estado='ACTIVO'
+        )
+        for i in range(3):
+            self.client.post('/api/deportistas/', {
+                'nombre': f'Deportista{i}', 'apellido': 'Test',
+                'fecha_nacimiento': f'201{i}-01-01', 'socio_id': socio.id,
+                'club': self.club.id,
+            })
+        response = self.client.get(f'/api/socios/{socio.id}/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(response.data['deportistas_asociados']), 3)
+
+    def test_socio_inactivo_rechaza(self):
+        persona_inactiva = Persona.objects.create(
+            nombre='Inactivo', apellido='Test',
+            fecha_nacimiento=date(1990, 1, 1),
+            cedula='DOC999'
+        )
+        socio_inactivo = Socio.objects.create(persona=persona_inactiva, estado='INACTIVO')
+        data = {
+            'nombre': 'Test', 'apellido': 'Fail',
+            'fecha_nacimiento': '2015-01-01',
+            'socio_id': socio_inactivo.id,
+        }
+        response = self.client.post('/api/deportistas/', data)
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('socio_id', response.data)
+
+
+class SocioVincularDeportistaTest(APITestCase):
+    def setUp(self):
+        self.admin = Usuario.objects.create_user(
+            username='admin@test.com', email='admin@test.com',
+            password='admin123', rol='admin'
+        )
+        self.client.force_authenticate(user=self.admin)
+        self.club = Club.objects.create(nombre='Club Test', direccion='Dir', activo=True)
+        self.persona_socio = Persona.objects.create(
+            nombre='Roberto', apellido='Garcia',
+            fecha_nacimiento=date(1985, 6, 15), cedula='DOC001'
+        )
+        self.socio = Socio.objects.create(persona=self.persona_socio, estado='ACTIVO')
+        self.pertenencia = PertenenciaSocioClub.objects.create(
+            socio=self.socio, club=self.club, estado='ACTIVO'
+        )
+        self.persona_dep = Persona.objects.create(
+            nombre='Juan', apellido='Lopez',
+            fecha_nacimiento=date(2010, 3, 15)
+        )
+        self.deportista = Deportista.objects.create(persona=self.persona_dep)
+
+    def test_vincular_deportista_existente(self):
+        response = self.client.post(
+            f'/api/socios/{self.socio.id}/vincular-deportista/',
+            {'deportista_id': self.deportista.id}
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(response.data), 1)
+        self.assertEqual(response.data[0]['nombre'], 'Juan')
+        vinculo = SocioDeportista.objects.get(
+            deportista=self.deportista, activo=True
+        )
+        self.assertEqual(vinculo.socio.socio.id, self.socio.id)
+
+    def test_vincular_deportista_reemplaza_otro_socio_devuelve_conflicto(self):
+        otro_socio_persona = Persona.objects.create(
+            nombre='Otro', apellido='Socio',
+            fecha_nacimiento=date(1990, 1, 1), cedula='DOC002'
+        )
+        otro_socio = Socio.objects.create(persona=otro_socio_persona, estado='ACTIVO')
+        otra_pertenencia = PertenenciaSocioClub.objects.create(
+            socio=otro_socio, club=self.club, estado='ACTIVO'
+        )
+        SocioDeportista.objects.create(
+            socio=otra_pertenencia, deportista=self.deportista,
+            tipo_responsabilidad='PADRE', activo=True
+        )
+        response = self.client.post(
+            f'/api/socios/{self.socio.id}/vincular-deportista/',
+            {'deportista_id': self.deportista.id}
+        )
+        self.assertEqual(response.status_code, status.HTTP_409_CONFLICT)
+        self.assertTrue(response.data['requiere_confirmacion'])
+        self.assertEqual(response.data['socio_actual']['nombre'], 'Otro')
+        self.assertTrue(
+            SocioDeportista.objects.filter(
+                socio=otra_pertenencia, deportista=self.deportista, activo=True
+            ).exists()
+        )
+
+    def test_vincular_deportista_reemplaza_con_confirmacion(self):
+        otro_socio_persona = Persona.objects.create(
+            nombre='Otro', apellido='Socio',
+            fecha_nacimiento=date(1990, 1, 1), cedula='DOC002'
+        )
+        otro_socio = Socio.objects.create(persona=otro_socio_persona, estado='ACTIVO')
+        otra_pertenencia = PertenenciaSocioClub.objects.create(
+            socio=otro_socio, club=self.club, estado='ACTIVO'
+        )
+        SocioDeportista.objects.create(
+            socio=otra_pertenencia, deportista=self.deportista,
+            tipo_responsabilidad='PADRE', activo=True
+        )
+        response = self.client.post(
+            f'/api/socios/{self.socio.id}/vincular-deportista/',
+            {'deportista_id': self.deportista.id, 'confirmar_reasignacion': True}
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertFalse(
+            SocioDeportista.objects.filter(
+                socio=otra_pertenencia, deportista=self.deportista, activo=True
+            ).exists()
+        )
+        self.assertTrue(
+            SocioDeportista.objects.filter(
+                socio=self.pertenencia, deportista=self.deportista, activo=True
+            ).exists()
+        )
+
+    def test_vincular_deportista_sin_deportista_id(self):
+        response = self.client.post(
+            f'/api/socios/{self.socio.id}/vincular-deportista/',
+            {}
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_vincular_deportista_inexistente(self):
+        response = self.client.post(
+            f'/api/socios/{self.socio.id}/vincular-deportista/',
+            {'deportista_id': 99999}
+        )
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+
+class DeportistaCedulaTest(APITestCase):
+    def setUp(self):
+        self.admin = Usuario.objects.create_user(
+            username='admin@test.com', email='admin@test.com',
+            password='admin123', rol='admin'
+        )
+        self.client.force_authenticate(user=self.admin)
+        self.club = Club.objects.create(nombre='Club Test', direccion='Dir', activo=True)
+
+    def test_crear_deportista_con_cedula(self):
+        data = {
+            'nombre': 'Carlos', 'apellido': 'Mendoza',
+            'fecha_nacimiento': '2010-05-15',
+            'numero_documento': '1712345678',
+            'club': self.club.id,
+        }
+        response = self.client.post('/api/deportistas/', data)
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        dep = Deportista.objects.get(id=response.data['id'])
+        self.assertEqual(dep.persona.cedula, '1712345678')
+        self.assertEqual(dep.get_edad(), 16)
+
+    def test_crear_deportista_sin_cedula(self):
+        data = {
+            'nombre': 'Ana', 'apellido': 'Lopez',
+            'fecha_nacimiento': '2012-08-20',
+            'club': self.club.id,
+        }
+        response = self.client.post('/api/deportistas/', data)
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        dep = Deportista.objects.get(id=response.data['id'])
+        self.assertIsNone(dep.persona.cedula)
+
+    def test_cedula_duplicada_deportista_rechaza(self):
+        persona1 = Persona.objects.create(
+            nombre='Uno', apellido='Test',
+            fecha_nacimiento=date(2010, 1, 1), cedula='1111111111'
+        )
+        Deportista.objects.create(persona=persona1)
+        data = {
+            'nombre': 'Dos', 'apellido': 'Test',
+            'fecha_nacimiento': '2012-01-01',
+            'numero_documento': '1111111111',
+            'club': self.club.id,
+        }
+        response = self.client.post('/api/deportistas/', data)
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('numero_documento', response.data)
+
+    def test_cedula_duplicada_socio_rechaza(self):
+        persona_socio = Persona.objects.create(
+            nombre='Roberto', apellido='Garcia',
+            fecha_nacimiento=date(1985, 6, 15), cedula='2222222222'
+        )
+        Socio.objects.create(persona=persona_socio, estado='ACTIVO')
+        data = {
+            'nombre': 'Hijo', 'apellido': 'Garcia',
+            'fecha_nacimiento': '2015-01-01',
+            'numero_documento': '2222222222',
+            'club': self.club.id,
+        }
+        response = self.client.post('/api/deportistas/', data)
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('numero_documento', response.data)
+
+    def test_vincular_persona_mayor_edad(self):
+        persona_socio = Persona.objects.create(
+            nombre='Carlos', apellido='Zambrano',
+            fecha_nacimiento=date(1990, 5, 15), cedula='3333333333'
+        )
+        Socio.objects.create(persona=persona_socio, estado='ACTIVO')
+        data = {
+            'nombre': 'Carlos', 'apellido': 'Zambrano',
+            'fecha_nacimiento': '1990-05-15',
+            'persona_id_existente': persona_socio.id,
+            'numero_documento': '3333333333',
+            'club': self.club.id,
+        }
+        response = self.client.post('/api/deportistas/', data)
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        dep = Deportista.objects.get(id=response.data['id'])
+        self.assertEqual(dep.persona.id, persona_socio.id)
+        self.assertEqual(dep.persona.cedula, '3333333333')
+
+    def test_vincular_persona_menor_edad_rechaza(self):
+        persona_menor = Persona.objects.create(
+            nombre='Menor', apellido='Test',
+            fecha_nacimiento=date(2015, 1, 1), cedula='4444444444'
+        )
+        Socio.objects.create(persona=persona_menor, estado='ACTIVO')
+        data = {
+            'nombre': 'Menor', 'apellido': 'Test',
+            'fecha_nacimiento': '2015-01-01',
+            'persona_id_existente': persona_menor.id,
+            'numero_documento': '4444444444',
+            'club': self.club.id,
+        }
+        response = self.client.post('/api/deportistas/', data)
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('persona_id_existente', response.data)
+
+    def test_vincular_persona_existente_club_mismatch(self):
+        club_a = Club.objects.create(nombre='Club A', direccion='Dir A', activo=True)
+        club_b = Club.objects.create(nombre='Club B', direccion='Dir B', activo=True)
+        persona_socio = Persona.objects.create(
+            nombre='Socio', apellido='ClubA',
+            fecha_nacimiento=date(1990, 1, 1), cedula='5555555555'
+        )
+        socio = Socio.objects.create(persona=persona_socio, estado='ACTIVO')
+        PertenenciaSocioClub.objects.create(socio=socio, club=club_a, estado='ACTIVO')
+        data = {
+            'nombre': 'Deportista', 'apellido': 'Test',
+            'fecha_nacimiento': '2010-05-15',
+            'persona_id_existente': persona_socio.id,
+            'club': club_b.id,
+            'numero_documento': '5555555555',
+        }
+        response = self.client.post('/api/deportistas/', data)
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('club', response.data)
+
+    def test_vincular_persona_existente_sin_socio_id(self):
+        persona_socio = Persona.objects.create(
+            nombre='Socio', apellido='Solo',
+            fecha_nacimiento=date(1990, 1, 1), cedula='6666666666'
+        )
+        socio = Socio.objects.create(persona=persona_socio, estado='ACTIVO')
+        PertenenciaSocioClub.objects.create(socio=socio, club=self.club, estado='ACTIVO')
+        data = {
+            'nombre': 'Socio', 'apellido': 'Solo',
+            'fecha_nacimiento': '1990-01-01',
+            'persona_id_existente': persona_socio.id,
+            'numero_documento': '6666666666',
+            'club': self.club.id,
+        }
+        response = self.client.post('/api/deportistas/', data)
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        dep = Deportista.objects.get(id=response.data['id'])
+        self.assertEqual(dep.persona.id, persona_socio.id)
+
+    def test_vincular_persona_existente_crea_sociodeportista_automatico(self):
+        persona_socio = Persona.objects.create(
+            nombre='Socio', apellido='Auto',
+            fecha_nacimiento=date(1990, 1, 1), cedula='7777777777'
+        )
+        socio = Socio.objects.create(persona=persona_socio, estado='ACTIVO')
+        pertenencia = PertenenciaSocioClub.objects.create(socio=socio, club=self.club, estado='ACTIVO')
+        data = {
+            'nombre': 'Socio', 'apellido': 'Auto',
+            'fecha_nacimiento': '1990-01-01',
+            'persona_id_existente': persona_socio.id,
+            'numero_documento': '7777777777',
+            'club': self.club.id,
+        }
+        response = self.client.post('/api/deportistas/', data)
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        dep = Deportista.objects.get(id=response.data['id'])
+        vinculo = SocioDeportista.objects.filter(deportista=dep, socio=pertenencia, activo=True).first()
+        self.assertIsNotNone(vinculo)
+        self.assertEqual(vinculo.tipo_responsabilidad, 'PROPIO')
+        self.assertTrue(vinculo.es_responsable_principal)
+
+
+class LigaCantonalTest(APITestCase):
+    """Tests for Liga Cantonal business rules."""
+
+    def setUp(self):
+        self.admin = Usuario.objects.create_user(
+            username='admin@test.com', email='admin@test.com',
+            password='admin123', rol='admin'
+        )
+        self.client.force_authenticate(user=self.admin)
+        self.liga = Club.objects.create(
+            nombre='Liga Cantonal', es_liga_cantonal=True, activo=True
+        )
+        self.club_real = Club.objects.create(
+            nombre='Club Real Test', direccion='Dir', activo=True
+        )
+
+    def test_liga_cantonal_create_without_address(self):
+        club = Club.objects.create(
+            nombre='Liga Cantonal 2', es_liga_cantonal=True
+        )
+        self.assertTrue(club.es_liga_cantonal)
+        self.assertEqual(club.direccion, '')
+        self.assertEqual(club.telefono, '')
+        self.assertEqual(club.email, '')
+
+    def test_liga_cantonal_api_create(self):
+        response = self.client.post('/api/clubes/', {
+            'nombre': 'Liga API Test',
+            'es_liga_cantonal': True,
+        })
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        club = Club.objects.get(id=response.data['id'])
+        self.assertTrue(club.es_liga_cantonal)
+
+    def test_liga_cantonal_serializer_includes_field(self):
+        response = self.client.get(f'/api/clubes/{self.liga.id}/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(response.data['es_liga_cantonal'])
+
+    def test_minor_liga_cantonal_stays_active_without_socio(self):
+        persona = Persona.objects.create(
+            nombre='Menor', apellido='Liga',
+            fecha_nacimiento=date(2015, 6, 15)
+        )
+        deportista = Deportista.objects.create(
+            persona=persona, club=self.liga
+        )
+        self.assertTrue(deportista.activo)
+        self.assertFalse(SocioDeportista.objects.filter(deportista=deportista).exists())
+
+    def test_minor_liga_cantonal_not_deactivated_when_socio_removed(self):
+        persona = Persona.objects.create(
+            nombre='Menor', apellido='Test',
+            fecha_nacimiento=date(2015, 6, 15)
+        )
+        deportista = Deportista.objects.create(
+            persona=persona, club=self.liga
+        )
+        persona_socio = Persona.objects.create(
+            nombre='Socio', apellido='Test',
+            fecha_nacimiento=date(1990, 1, 1), cedula='DOC_LC_001'
+        )
+        socio = Socio.objects.create(persona=persona_socio, estado='ACTIVO')
+        pertenencia = PertenenciaSocioClub.objects.create(
+            socio=socio, club=self.liga, estado='ACTIVO'
+        )
+        vinculo = SocioDeportista.objects.create(
+            socio=pertenencia, deportista=deportista,
+            tipo_responsabilidad='PROPIO', es_responsable_principal=True,
+            activo=True
+        )
+        deportista.refresh_from_db()
+        self.assertTrue(deportista.activo)
+        vinculo.delete()
+        deportista.refresh_from_db()
+        self.assertTrue(deportista.activo)
+
+    def test_minor_real_club_deactivated_when_socio_removed(self):
+        persona = Persona.objects.create(
+            nombre='Menor', apellido='Real',
+            fecha_nacimiento=date(2015, 6, 15)
+        )
+        deportista = Deportista.objects.create(
+            persona=persona, club=self.club_real
+        )
+        persona_socio = Persona.objects.create(
+            nombre='Socio', apellido='Real',
+            fecha_nacimiento=date(1990, 1, 1), cedula='DOC_RC_001'
+        )
+        socio = Socio.objects.create(persona=persona_socio, estado='ACTIVO')
+        pertenencia = PertenenciaSocioClub.objects.create(
+            socio=socio, club=self.club_real, estado='ACTIVO'
+        )
+        vinculo = SocioDeportista.objects.create(
+            socio=pertenencia, deportista=deportista,
+            tipo_responsabilidad='PADRE', es_responsable_principal=True,
+            activo=True
+        )
+        deportista.refresh_from_db()
+        self.assertTrue(deportista.activo)
+        vinculo.delete()
+        deportista.refresh_from_db()
+        self.assertFalse(deportista.activo)
+
+    def test_liga_cantonal_club_info_includes_flag(self):
+        persona = Persona.objects.create(
+            nombre='Dep', apellido='Liga',
+            fecha_nacimiento=date(2010, 1, 1)
+        )
+        deportista = Deportista.objects.create(persona=persona, club=self.liga)
+        response = self.client.get(f'/api/deportistas/{deportista.id}/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(response.data['club_info']['es_liga_cantonal'])
+
+    def test_liga_cantonal_in_clubes_list(self):
+        response = self.client.get('/api/clubes/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        liga_data = next(c for c in response.data if c['nombre'] == 'Liga Cantonal')
+        self.assertTrue(liga_data['es_liga_cantonal'])
+
+    def test_liga_cantonal_seed_data(self):
+        from django.core.management import call_command
+        call_command('seed_clubes', verbosity=0)
+        liga = Club.objects.get(nombre='Liga Cantonal')
+        self.assertTrue(liga.es_liga_cantonal)
+        self.assertEqual(Club.objects.filter(nombre='Liga Cantonal').count(), 1)
+
+    def test_crear_deportista_liga_cantonal_sin_socio(self):
+        data = {
+            'nombre': 'Dep', 'apellido': 'Liga',
+            'fecha_nacimiento': '2015-06-15',
+            'club': self.liga.id,
+        }
+        response = self.client.post('/api/deportistas/', data)
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        dep = Deportista.objects.get(id=response.data['id'])
+        self.assertEqual(dep.club, self.liga)
+        self.assertFalse(SocioDeportista.objects.filter(deportista=dep).exists())
+
+    def test_crear_deportista_liga_cantonal_socio_id_ignored(self):
+        persona_socio = Persona.objects.create(
+            nombre='Socio', apellido='Test',
+            fecha_nacimiento=date(1990, 1, 1), cedula='DOC_LC_IGNORE'
+        )
+        socio = Socio.objects.create(persona=persona_socio, estado='ACTIVO')
+        PertenenciaSocioClub.objects.create(socio=socio, club=self.liga, estado='ACTIVO')
+        data = {
+            'nombre': 'Dep', 'apellido': 'ConSocio',
+            'fecha_nacimiento': '2015-06-15',
+            'club': self.liga.id,
+            'socio_id': socio.id,
+        }
+        response = self.client.post('/api/deportistas/', data)
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)

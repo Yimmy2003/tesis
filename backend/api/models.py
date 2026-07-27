@@ -3,6 +3,25 @@ from django.contrib.auth.models import AbstractUser
 from datetime import date
 
 
+class Persona(models.Model):
+    cedula = models.CharField(max_length=30, unique=True, null=True, blank=True)
+    nombre = models.CharField(max_length=100)
+    apellido = models.CharField(max_length=100)
+    fecha_nacimiento = models.DateField()
+    email = models.EmailField(blank=True, default='')
+    telefono = models.CharField(max_length=30, blank=True, default='')
+    direccion = models.TextField(blank=True, default='')
+    fecha_creacion = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'Persona'
+        verbose_name_plural = 'Personas'
+        ordering = ['apellido', 'nombre']
+
+    def __str__(self):
+        return f"{self.nombre} {self.apellido}"
+
+
 class Usuario(AbstractUser):
     class Rol(models.TextChoices):
         ADMIN = 'admin', 'Administrador'
@@ -24,6 +43,7 @@ class Club(models.Model):
     telefono = models.CharField(max_length=30, blank=True, default='')
     email = models.EmailField(blank=True, default='')
     activo = models.BooleanField(default=True)
+    es_liga_cantonal = models.BooleanField(default=False)
     fecha_creacion = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -46,20 +66,15 @@ class Deportista(models.Model):
         O_POS = 'O+', 'O+'
         O_NEG = 'O-', 'O-'
 
-    nombre = models.CharField(max_length=100)
-    apellido = models.CharField(max_length=100)
-    fecha_nacimiento = models.DateField()
+    persona = models.OneToOneField(Persona, on_delete=models.PROTECT, related_name='deportista')
     fecha_inicio_entrenamiento = models.DateTimeField(auto_now_add=True)
     fecha_entrada_novato = models.DateTimeField(null=True, blank=True)
-    es_novato = models.BooleanField(default=False)
+    es_novato = models.BooleanField(default=True)
     estado_pago = models.BooleanField(default=False)
     ultimo_pago_fecha = models.DateTimeField(null=True, blank=True)
     ultimo_pago_monto = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
     activo = models.BooleanField(default=True)
-    direccion = models.CharField(max_length=255, blank=True, default='')
     tipo_sangre = models.CharField(max_length=5, choices=TipoSangre.choices, blank=True, default='')
-    email_contacto = models.EmailField(blank=True, default='')
-    telefono = models.CharField(max_length=30, blank=True, default='')
     foto = models.ImageField(upload_to='deportistas/fotos/', blank=True, null=True)
     observaciones_medicas = models.TextField(blank=True, default='')
     club = models.ForeignKey(Club, on_delete=models.SET_NULL, null=True, blank=True, related_name='deportistas')
@@ -67,7 +82,8 @@ class Deportista(models.Model):
     def get_edad(self):
         from datetime import date
         today = date.today()
-        return today.year - self.fecha_nacimiento.year - ((today.month, today.day) < (self.fecha_nacimiento.month, self.fecha_nacimiento.day))
+        fn = self.persona.fecha_nacimiento
+        return today.year - fn.year - ((today.month, today.day) < (fn.month, fn.day))
 
     def get_categoria(self):
         edad = self.get_edad()
@@ -97,7 +113,51 @@ class Deportista(models.Model):
             return '25+'
 
     def __str__(self):
-        return f"{self.nombre} {self.apellido}"
+        return f"{self.persona.nombre} {self.persona.apellido}"
+
+    def pago_al_dia(self):
+        """Novatos: True si ultimo_pago_fecha está dentro de los últimos 30 días.
+        Nadadores: siempre True (no pagan)."""
+        if not self.es_novato:
+            return True
+        if not self.ultimo_pago_fecha:
+            return False
+        from django.utils import timezone
+        from datetime import timedelta
+        return (timezone.now() - self.ultimo_pago_fecha) <= timedelta(days=30)
+
+    def meses_pagados(self):
+        """Retorna el set de fechas (día 1) de meses con pago válido (no anulado)."""
+        from datetime import date
+        return set(
+            self.pagos.filter(anulado=False).values_list('mes_correspondiente', flat=True)
+        )
+
+    def meses_adeudados(self):
+        """Retorna lista ordenada de meses adeudados (como fechas día 1).
+        Solo aplica a novatos. Nadadores retornan lista vacía."""
+        if not self.es_novato:
+            return []
+        from datetime import date
+        from django.utils import timezone
+        fecha_ref = self.fecha_entrada_novato or self.fecha_inicio_entrenamiento
+        if hasattr(fecha_ref, 'date'):
+            fecha_ref = fecha_ref.date()
+        inicio = fecha_ref.replace(day=1)
+        hoy = timezone.now().date().replace(day=1)
+        meses_esperados = []
+        actual = inicio
+        while actual <= hoy:
+            meses_esperados.append(actual)
+            if actual.month == 12:
+                actual = actual.replace(year=actual.year + 1, month=1)
+            else:
+                actual = actual.replace(month=actual.month + 1)
+        pagados = self.meses_pagados()
+        return [m for m in meses_esperados if m not in pagados]
+
+    def meses_adeudados_count(self):
+        return len(self.meses_adeudados())
 
 
 class Representante(models.Model):
@@ -147,6 +207,14 @@ class Tiempo(models.Model):
 class ConfigPago(models.Model):
     monto_mensual = models.DecimalField(max_digits=10, decimal_places=2, default=0)
 
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(id=1),
+                name='configpago_singleton'
+            )
+        ]
+
 
 class Categoria(models.Model):
     nombre = models.CharField(max_length=20, unique=True)
@@ -169,11 +237,17 @@ class PagoHistorial(models.Model):
     Deportista = models.ForeignKey(Deportista, on_delete=models.CASCADE, related_name='pagos')
     monto = models.DecimalField(max_digits=10, decimal_places=2)
     fecha_pago = models.DateTimeField(auto_now_add=True)
+    mes_correspondiente = models.DateField(
+        null=True, blank=True,
+        help_text="Mes que cubre este pago. Día siempre es 1."
+    )
     metodo_pago = models.CharField(max_length=20, choices=MetodoPago.choices, default=MetodoPago.EFECTIVO)
     usuario = models.ForeignKey(Usuario, on_delete=models.SET_NULL, null=True)
     notas = models.TextField(blank=True)
     numero_comprobante = models.CharField(max_length=100, blank=True)
     comprobante_imagen = models.ImageField(upload_to='comprobantes/', blank=True, null=True)
+    anulado = models.BooleanField(default=False)
+    motivo_anulacion = models.TextField(blank=True, default='')
 
     class Meta:
         ordering = ['-fecha_pago']
@@ -197,7 +271,7 @@ class Asistencia(models.Model):
     fecha_registro = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        ordering = ['-fecha', 'deportista__apellido']
+        ordering = ['-fecha', 'deportista__persona__apellido']
         unique_together = ['deportista', 'fecha', 'sesion']
         verbose_name = 'Asistencia'
         verbose_name_plural = 'Asistencias'
@@ -214,13 +288,7 @@ class Socio(models.Model):
         SUSPENDIDO = 'SUSPENDIDO', 'Suspendido'
         RETIRADO = 'RETIRADO', 'Retirado'
 
-    nombre = models.CharField(max_length=100)
-    apellido = models.CharField(max_length=100)
-    fecha_nacimiento = models.DateField()
-    numero_documento = models.CharField(max_length=30, unique=True)
-    email = models.EmailField(blank=True, default='')
-    telefono = models.CharField(max_length=20, blank=True, default='')
-    direccion = models.TextField(blank=True, default='')
+    persona = models.OneToOneField(Persona, on_delete=models.PROTECT, related_name='socio')
     estado = models.CharField(max_length=15, choices=Estado.choices, default=Estado.ACTIVO)
     motivo_retiro = models.TextField(blank=True, default='')
     fecha_registro = models.DateTimeField(auto_now_add=True)
@@ -229,16 +297,17 @@ class Socio(models.Model):
     class Meta:
         verbose_name = 'Socio'
         verbose_name_plural = 'Socios'
-        ordering = ['apellido', 'nombre']
+        ordering = ['persona__apellido', 'persona__nombre']
 
     def __str__(self):
-        return f"{self.nombre} {self.apellido}"
+        return f"{self.persona.nombre} {self.persona.apellido}"
 
     @property
     def edad(self):
         today = date.today()
-        return today.year - self.fecha_nacimiento.year - (
-            (today.month, today.day) < (self.fecha_nacimiento.month, self.fecha_nacimiento.day)
+        fn = self.persona.fecha_nacimiento
+        return today.year - fn.year - (
+            (today.month, today.day) < (fn.month, fn.day)
         )
 
     @property

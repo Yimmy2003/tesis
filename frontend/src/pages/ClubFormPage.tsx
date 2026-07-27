@@ -15,6 +15,7 @@ export function ClubFormPage() {
     telefono: '',
     email: '',
     activo: true,
+    es_liga_cantonal: false,
   });
   const [logoFile, setLogoFile] = useState<File | null>(null);
   const [logoPreview, setLogoPreview] = useState<string | null>(null);
@@ -38,6 +39,7 @@ export function ClubFormPage() {
         telefono: clubExistente.telefono || '',
         email: clubExistente.email || '',
         activo: clubExistente.activo,
+        es_liga_cantonal: clubExistente.es_liga_cantonal || false,
       });
       if (clubExistente.logo_url) {
         setLogoPreview(clubExistente.logo_url);
@@ -156,7 +158,8 @@ export function ClubFormPage() {
                   type="file"
                   accept="image/*"
                   onChange={handleLogoChange}
-                  className="w-full p-2 border border-slate-300 rounded-lg text-sm text-slate-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-sm file:font-medium file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100"
+                  disabled={formData.es_liga_cantonal}
+                  className="w-full p-2 border border-slate-300 rounded-lg text-sm text-slate-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-sm file:font-medium file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100 disabled:opacity-50 disabled:bg-slate-50"
                 />
                 <p className="text-xs text-slate-400 mt-1">Formatos: JPG, PNG, SVG. Tamaño máximo recomendado: 2MB</p>
               </div>
@@ -176,46 +179,63 @@ export function ClubFormPage() {
             />
           </div>
 
-          <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">
-              Dirección
-            </label>
+          <div className="flex items-center gap-3">
             <input
-              type="text"
-              value={formData.direccion}
-              onChange={(e) => setFormData({ ...formData, direccion: e.target.value })}
-              className={inputClass()}
-              placeholder="Calle, número, colonia, ciudad..."
+              type="checkbox"
+              id="es_liga_cantonal"
+              checked={formData.es_liga_cantonal}
+              onChange={(e) => setFormData({ ...formData, es_liga_cantonal: e.target.checked })}
+              className="w-4 h-4 text-blue-600 border-slate-300 rounded focus:ring-blue-500"
             />
+            <label htmlFor="es_liga_cantonal" className="text-sm font-medium text-slate-700">
+              Es Liga Cantonal
+            </label>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">
-                Teléfono
-              </label>
-              <input
-                type="tel"
-                value={formData.telefono}
-                onChange={(e) => setFormData({ ...formData, telefono: e.target.value })}
-                className={inputClass()}
-                placeholder="Ej: 5512345678"
-              />
-            </div>
+          {!formData.es_liga_cantonal && (
+            <>
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1">
+                  Dirección
+                </label>
+                <input
+                  type="text"
+                  value={formData.direccion}
+                  onChange={(e) => setFormData({ ...formData, direccion: e.target.value })}
+                  className={inputClass()}
+                  placeholder="Calle, número, colonia, ciudad..."
+                />
+              </div>
 
-            <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">
-                Correo Electrónico
-              </label>
-              <input
-                type="email"
-                value={formData.email}
-                onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                className={inputClass()}
-                placeholder="correo@ejemplo.com"
-              />
-            </div>
-          </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 mb-1">
+                    Teléfono
+                  </label>
+                  <input
+                    type="tel"
+                    value={formData.telefono}
+                    onChange={(e) => setFormData({ ...formData, telefono: e.target.value })}
+                    className={inputClass()}
+                    placeholder="Ej: 5512345678"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 mb-1">
+                    Correo Electrónico
+                  </label>
+                  <input
+                    type="email"
+                    value={formData.email}
+                    onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                    className={inputClass()}
+                    placeholder="correo@ejemplo.com"
+                  />
+                </div>
+              </div>
+            </>
+          )}
 
           <div className="flex items-center gap-3">
             <input

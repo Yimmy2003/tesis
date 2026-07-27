@@ -12,7 +12,7 @@ from django.utils import timezone
 logger = logging.getLogger(__name__)
 
 from .models import (
-    Usuario, Deportista, Representante, Tiempo, ConfigPago, PagoHistorial,
+    Persona, Usuario, Deportista, Representante, Tiempo, ConfigPago, PagoHistorial,
     Club, Asistencia, Socio, PertenenciaSocioClub, SocioDeportista,
     Competencia, ParticipacionCompetencia
 )
@@ -154,6 +154,11 @@ class DeportistaViewSet(viewsets.ModelViewSet):
                 queryset=Asistencia.objects.order_by('-fecha')[:1],
                 to_attr='_prefetched_ultima_asistencia',
             ),
+            Prefetch(
+                'socios_responsables',
+                queryset=SocioDeportista.objects.filter(activo=True).select_related('socio__socio'),
+                to_attr='_socio_vinculos',
+            ),
         )
         
         activo = self.request.query_params.get('activo')
@@ -168,8 +173,8 @@ class DeportistaViewSet(viewsets.ModelViewSet):
             if rango:
                 fecha_min, fecha_max = rango
                 queryset = queryset.filter(
-                    fecha_nacimiento__gte=fecha_min,
-                    fecha_nacimiento__lte=fecha_max,
+                    persona__fecha_nacimiento__gte=fecha_min,
+                    persona__fecha_nacimiento__lte=fecha_max,
                 )
         
         es_novato = self.request.query_params.get('es_novato')
@@ -182,11 +187,54 @@ class DeportistaViewSet(viewsets.ModelViewSet):
         if club:
             queryset = queryset.filter(club_id=club)
         
-        return queryset.order_by('apellido', 'nombre')
+        return queryset.order_by('persona__apellido', 'persona__nombre')
 
     def perform_update(self, serializer):
         representantes_data = self.request.data.get('representantes')
+        if isinstance(representantes_data, str):
+            try:
+                import json
+                representantes_data = json.loads(representantes_data)
+            except (json.JSONDecodeError, TypeError):
+                representantes_data = None
+
+        socio_id_raw = self.request.data.get('socio_id')
+        if isinstance(socio_id_raw, str) and socio_id_raw.isdigit():
+            socio_id = int(socio_id_raw)
+        elif isinstance(socio_id_raw, int):
+            socio_id = socio_id_raw
+        elif socio_id_raw == '' or socio_id_raw is None:
+            socio_id = None
+        else:
+            socio_id = None
+
+        numero_documento = self.request.data.get('numero_documento')
+
         deportista = serializer.save()
+
+        if numero_documento is not None:
+            cedula_value = numero_documento.strip() if isinstance(numero_documento, str) else ''
+            persona = deportista.persona
+            if cedula_value:
+                existing = Persona.objects.filter(cedula=cedula_value).exclude(pk=persona.pk).first()
+                if existing:
+                    from rest_framework.exceptions import ValidationError
+                    has_deportista = Deportista.objects.filter(persona=existing).exists()
+                    has_socio = Socio.objects.filter(persona=existing).exists()
+                    if has_deportista:
+                        raise ValidationError({
+                            'numero_documento': 'Ya existe un deportista registrado con este número de documento'
+                        })
+                    if has_socio:
+                        raise ValidationError({
+                            'numero_documento': (
+                                'Este número de documento ya está registrado para un socio. '
+                                'Si el deportista es la misma persona, edite el socio existente '
+                                'para vincularlo como deportista.'
+                            )
+                        })
+            persona.cedula = cedula_value or None
+            persona.save()
         if representantes_data is not None:
             from .serializers import RepresentanteCreateSerializer
             for rep_data in representantes_data:
@@ -196,6 +244,27 @@ class DeportistaViewSet(viewsets.ModelViewSet):
                 Representante.objects.filter(deportista=deportista).delete()
                 for rep_data in representantes_data:
                     Representante.objects.create(deportista=deportista, **rep_data)
+
+        if socio_id_raw is not None:
+            with transaction.atomic():
+                SocioDeportista.objects.filter(deportista=deportista).update(activo=False)
+                if socio_id:
+                    socio = Socio.objects.filter(pk=socio_id, estado='ACTIVO').first()
+                    if socio:
+                        pertenencia = PertenenciaSocioClub.objects.filter(
+                            socio=socio, estado='ACTIVO'
+                        ).first()
+                        if pertenencia:
+                            vinculo, _ = SocioDeportista.objects.get_or_create(
+                                socio=pertenencia,
+                                deportista=deportista,
+                                defaults={
+                                    'tipo_responsabilidad': 'PROPIO',
+                                    'es_responsable_principal': True,
+                                },
+                            )
+                            vinculo.activo = True
+                            vinculo.save()
 
     @action(detail=True, methods=['patch'])
     def toggle_activo(self, request, pk=None):
@@ -221,16 +290,77 @@ class DeportistaViewSet(viewsets.ModelViewSet):
                 fecha_entrada_novato=timezone.now()
             )
             logger.info('Deportista %s: novato asignado por %s', deportista, request.user)
-        elif action_type == 'quitar':
+        elif action_type in ('quitar', 'promover'):
             Deportista.objects.filter(pk=pk).update(
                 es_novato=False,
                 fecha_entrada_novato=None
             )
-            logger.info('Deportista %s: novato removido por %s', deportista, request.user)
+            logger.info('Deportista %s: promovido a nadador por %s', deportista, request.user)
         
         Deportista.refresh_from_db(deportista)
         serializer = self.get_serializer(deportista)
         return Response(serializer.data)
+
+    @action(detail=True, methods=['get'])
+    def meses_adeudados(self, request, pk=None):
+        deportista = self.get_object()
+        meses = deportista.meses_adeudados()
+        return Response({
+            'deportista_id': pk,
+            'nombre': str(deportista),
+            'es_novato': deportista.es_novato,
+            'meses_adeudados': [str(m) for m in meses],
+            'total': len(meses),
+        })
+
+    @action(detail=False, methods=['get'], url_path='verificar-cedula')
+    def verificar_cedula(self, request):
+        try:
+            cedula = request.query_params.get('cedula', '').strip()
+            if not cedula:
+                return Response({'existe': False})
+            persona = Persona.objects.filter(cedula=cedula).first()
+            if not persona:
+                return Response({'existe': False})
+            tiene_deportista = Deportista.objects.filter(persona=persona).exists()
+            socio = Socio.objects.filter(persona=persona).first()
+            tiene_socio = socio is not None
+            es_mayor = False
+            edad = None
+            if persona.fecha_nacimiento:
+                from datetime import date
+                today = date.today()
+                fn = persona.fecha_nacimiento
+                edad = today.year - fn.year - ((today.month, today.day) < (fn.month, fn.day))
+                es_mayor = edad >= 18
+            club_id = None
+            club_nombre = None
+            if socio:
+                pertenencia = PertenenciaSocioClub.objects.filter(
+                    socio=socio, estado='ACTIVO'
+                ).select_related('club').first()
+                if pertenencia:
+                    club_id = pertenencia.club.id
+                    club_nombre = pertenencia.club.nombre
+            return Response({
+                'existe': True,
+                'persona_id': persona.id,
+                'nombre': persona.nombre,
+                'apellido': persona.apellido,
+                'fecha_nacimiento': persona.fecha_nacimiento.isoformat() if persona.fecha_nacimiento else None,
+                'telefono': persona.telefono or '',
+                'email': persona.email or '',
+                'direccion': persona.direccion or '',
+                'club_id': club_id,
+                'club_nombre': club_nombre,
+                'tiene_deportista': tiene_deportista,
+                'tiene_socio': tiene_socio,
+                'es_mayor_de_edad': es_mayor,
+                'edad': edad,
+            })
+        except Exception:
+            logger.exception('Error en verificar-cedula para cedula=%s', request.query_params.get('cedula', ''))
+            raise
 
     @action(detail=True, methods=['get'])
     def tiempos(self, request, pk=None):
@@ -303,12 +433,12 @@ class DeportistaViewSet(viewsets.ModelViewSet):
         for n in novatos:
             data.append({
                 'id': n.id,
-                'nombre': f"{n.nombre} {n.apellido}",
+                'nombre': f"{n.persona.nombre} {n.persona.apellido}",
                 'fecha_entrada_novato': n.fecha_entrada_novato,
                 'tiempo_en_novato': self.get_tiempo_en_novato(n),
                 'ultimo_pago_fecha': n.ultimo_pago_fecha,
                 'ultimo_pago_monto': n.ultimo_pago_monto,
-                'estado_pago': n.estado_pago,
+                'estado_pago': n.pago_al_dia(),
                 'monto_actual': monto
             })
         
@@ -316,7 +446,7 @@ class DeportistaViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=['post'])
     def pagar(self, request, pk=None):
-        serializer = PagoDeportistaSerializer(data=request.data)
+        serializer = PagoDeportistaSerializer(data=request.data, context={'deportista_id': pk})
         serializer.is_valid(raise_exception=True)
 
         try:
@@ -324,7 +454,22 @@ class DeportistaViewSet(viewsets.ModelViewSet):
         except Deportista.DoesNotExist:
             raise NotFound('Deportista no encontrado')
 
+        if not deportista.activo:
+            raise ValidationError({'deportista': 'No se puede registrar pago a un deportista inactivo'})
+
+        if not deportista.es_novato:
+            raise ValidationError({'deportista': 'Los nadadores (no novatos) no requieren pago'})
+
         monto = serializer.validated_data['monto']
+        mes_correspondiente = serializer.validated_data['mes_correspondiente']
+        comprobante_imagen = request.data.get('comprobante_imagen')
+        if comprobante_imagen:
+            allowed_types = ['image/jpeg', 'image/png', 'application/pdf']
+            if hasattr(comprobante_imagen, 'content_type') and comprobante_imagen.content_type not in allowed_types:
+                raise ValidationError({'comprobante_imagen': 'Solo se permiten archivos JPG, PNG o PDF'})
+            max_size = 5 * 1024 * 1024
+            if hasattr(comprobante_imagen, 'size') and comprobante_imagen.size > max_size:
+                raise ValidationError({'comprobante_imagen': 'El archivo no puede superar 5MB'})
         with transaction.atomic():
             Deportista.objects.filter(pk=pk).update(
                 estado_pago=True,
@@ -334,6 +479,7 @@ class DeportistaViewSet(viewsets.ModelViewSet):
             PagoHistorial.objects.create(
                 Deportista_id=pk,
                 monto=monto,
+                mes_correspondiente=mes_correspondiente,
                 metodo_pago=serializer.validated_data['metodo_pago'],
                 usuario=request.user,
                 notas=serializer.validated_data['notas'],
@@ -341,8 +487,8 @@ class DeportistaViewSet(viewsets.ModelViewSet):
                 comprobante_imagen=request.data.get('comprobante_imagen')
             )
         logger.info(
-            'Pago registrado: deportista=%s monto=%s metodo=%s usuario=%s',
-            deportista, monto, serializer.validated_data['metodo_pago'], request.user
+            'Pago registrado: deportista=%s monto=%s mes=%s metodo=%s usuario=%s',
+            deportista, monto, mes_correspondiente, serializer.validated_data['metodo_pago'], request.user
         )
         return Response({'success': True})
 
@@ -365,7 +511,7 @@ class DeportistaViewSet(viewsets.ModelViewSet):
         for n in novatos:
             data.append({
                 'id': n.id,
-                'nombre': f"{n.nombre} {n.apellido}",
+                'nombre': f"{n.persona.nombre} {n.persona.apellido}",
                 'fecha_entrada_novato': n.fecha_entrada_novato,
                 'tiempo_en_novato': self.get_tiempo_en_novato(n),
             })
@@ -439,7 +585,18 @@ class PagoHistorialViewSet(viewsets.ModelViewSet):
         return [IsAuthenticated()]
 
     def perform_create(self, serializer):
-        serializer.save(usuario=self.request.user)
+        deportista = serializer.validated_data['Deportista']
+        if not deportista.activo:
+            raise ValidationError({'deportista': 'No se puede registrar pago a un deportista inactivo'})
+        if not deportista.es_novato:
+            raise ValidationError({'deportista': 'Los nadadores (no novatos) no requieren pago'})
+        pago = serializer.save(usuario=self.request.user)
+        with transaction.atomic():
+            Deportista.objects.filter(pk=pago.Deportista_id).update(
+                estado_pago=True,
+                ultimo_pago_fecha=pago.fecha_pago,
+                ultimo_pago_monto=pago.monto
+            )
 
     @action(detail=False, methods=['get'])
     def por_deportista(self, request):
@@ -449,6 +606,87 @@ class PagoHistorialViewSet(viewsets.ModelViewSet):
         pagos = PagoHistorial.objects.filter(Deportista_id=deportista_id).order_by('-fecha_pago')
         serializer = PagoHistorialSerializer(pagos, many=True)
         return Response(serializer.data)
+
+    @action(detail=True, methods=['patch'])
+    def anular(self, request, pk=None):
+        if request.user.rol != 'admin':
+            raise PermissionDenied('Solo administradores pueden anular pagos')
+        pago = self.get_object()
+        motivo = request.data.get('motivo_anulacion', '')
+        pago.anulado = True
+        pago.motivo_anulacion = motivo
+        pago.save(update_fields=['anulado', 'motivo_anulacion'])
+
+        ultimo_valido = (
+            PagoHistorial.objects
+            .filter(Deportista_id=pago.Deportista_id, anulado=False)
+            .order_by('-fecha_pago')
+            .first()
+        )
+        if ultimo_valido:
+            Deportista.objects.filter(pk=pago.Deportista_id).update(
+                estado_pago=True,
+                ultimo_pago_fecha=ultimo_valido.fecha_pago,
+                ultimo_pago_monto=ultimo_valido.monto
+            )
+        else:
+            Deportista.objects.filter(pk=pago.Deportista_id).update(
+                estado_pago=False,
+                ultimo_pago_fecha=None,
+                ultimo_pago_monto=None
+            )
+
+        serializer = self.get_serializer(pago)
+        return Response(serializer.data)
+
+    @action(detail=False, methods=['get'])
+    def resumen_financiero(self, request):
+        if request.user.rol != 'admin':
+            raise PermissionDenied('Solo administradores pueden ver el resumen financiero')
+        from django.db.models import Sum, Count
+        from django.db.models.functions import TruncMonth
+        from datetime import timedelta
+        from django.utils import timezone as tz
+        import calendar
+
+        now = tz.now()
+        pagos_base = PagoHistorial.objects.filter(anulado=False)
+
+        lunes_esta_semana = now - timedelta(days=now.weekday())
+        inicio_semana = lunes_esta_semana.replace(hour=0, minute=0, second=0, microsecond=0)
+        pagos_semana = pagos_base.filter(fecha_pago__gte=inicio_semana)
+        semana_total = pagos_semana.aggregate(total=Sum('monto'))['total'] or 0
+        semana_cantidad = pagos_semana.count()
+
+        inicio_mes = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        pagos_mes = pagos_base.filter(fecha_pago__gte=inicio_mes)
+        mes_total = pagos_mes.aggregate(total=Sum('monto'))['total'] or 0
+        mes_cantidad = pagos_mes.count()
+
+        hace_12_meses = now - timedelta(days=365)
+        pagos_12m = pagos_base.filter(fecha_pago__gte=hace_12_meses)
+        por_mes = (
+            pagos_12m.annotate(mes=TruncMonth('fecha_pago'))
+            .values('mes')
+            .annotate(total=Sum('monto'), cantidad=Count('id'))
+            .order_by('mes')
+        )
+        por_metodo = (
+            pagos_12m.values('metodo_pago')
+            .annotate(total=Sum('monto'), cantidad=Count('id'))
+            .order_by('metodo_pago')
+        )
+        total_general = pagos_12m.aggregate(total=Sum('monto'))['total'] or 0
+        return Response({
+            'semana': {'total': semana_total, 'cantidad': semana_cantidad},
+            'mes': {'total': mes_total, 'cantidad': mes_cantidad},
+            'total_general': total_general,
+            'por_mes': [
+                {'mes': item['mes'].strftime('%Y-%m'), 'total': item['total'], 'cantidad': item['cantidad']}
+                for item in por_mes
+            ],
+            'por_metodo': list(por_metodo),
+        })
 
 
 class AsistenciaViewSet(viewsets.ModelViewSet):
@@ -576,7 +814,7 @@ class AsistenciaViewSet(viewsets.ModelViewSet):
             queryset = queryset.filter(sesion=sesion)
 
         registros_por_fecha = OrderedDict()
-        for a in queryset.select_related('deportista').order_by('-fecha', 'deportista__apellido'):
+        for a in queryset.select_related('deportista__persona').order_by('-fecha', 'deportista__persona__apellido'):
             fecha_str = str(a.fecha)
             if fecha_str not in registros_por_fecha:
                 registros_por_fecha[fecha_str] = {
@@ -595,7 +833,7 @@ class AsistenciaViewSet(viewsets.ModelViewSet):
                 entry['ausentes'] += 1
             entry['detalles'].append({
                 'deportista_id': a.deportista_id,
-                'nombre': f"{a.deportista.nombre} {a.deportista.apellido}",
+                'nombre': f"{a.deportista.persona.nombre} {a.deportista.persona.apellido}",
                 'presente': a.presente,
                 'sesion': a.sesion,
                 'observaciones': a.observaciones,
@@ -698,9 +936,9 @@ class SocioViewSet(viewsets.ModelViewSet):
         if buscar:
             from django.db.models import Q
             queryset = queryset.filter(
-                Q(nombre__icontains=buscar) |
-                Q(apellido__icontains=buscar) |
-                Q(numero_documento__icontains=buscar)
+                Q(persona__nombre__icontains=buscar) |
+                Q(persona__apellido__icontains=buscar) |
+                Q(persona__cedula__icontains=buscar)
             )
 
         club_id = self.request.query_params.get('club_id')
@@ -718,8 +956,8 @@ class SocioViewSet(viewsets.ModelViewSet):
         data = [
             {
                 'id': v.deportista.id,
-                'nombre': v.deportista.nombre,
-                'apellido': v.deportista.apellido,
+                'nombre': v.deportista.persona.nombre,
+                'apellido': v.deportista.persona.apellido,
                 'tipo_responsabilidad': v.tipo_responsabilidad,
                 'es_principal': v.es_responsable_principal,
             }
@@ -739,6 +977,91 @@ class SocioViewSet(viewsets.ModelViewSet):
         )
         serializer = SocioSerializer(socio)
         return Response(serializer.data)
+
+    @action(detail=True, methods=['post'], url_path='vincular-deportista')
+    def vincular_deportista(self, request, pk=None):
+        socio = self.get_object()
+        deportista_id = request.data.get('deportista_id')
+        tipo_responsabilidad = request.data.get('tipo_responsabilidad', 'PROPIO')
+        confirmar_reasignacion = request.data.get('confirmar_reasignacion', False)
+
+        if not deportista_id:
+            raise ValidationError({'deportista_id': 'Este campo es requerido'})
+
+        try:
+            deportista = Deportista.objects.get(pk=deportista_id, activo=True)
+        except Deportista.DoesNotExist:
+            raise NotFound('Deportista no encontrado o inactivo')
+
+        if socio.estado != 'ACTIVO':
+            raise ValidationError({'socio_id': 'El socio debe estar activo'})
+
+        pertenencia = PertenenciaSocioClub.objects.filter(
+            socio=socio, estado='ACTIVO'
+        ).first()
+        if not pertenencia:
+            raise ValidationError({'socio_id': 'El socio debe estar asociado a un club primero'})
+
+        vinculo_actual = SocioDeportista.objects.filter(
+            deportista=deportista, activo=True
+        ).select_related('socio__socio__persona').first()
+
+        if vinculo_actual and vinculo_actual.socio.socio.id != socio.id:
+            if not confirmar_reasignacion:
+                return Response({
+                    'requiere_confirmacion': True,
+                    'deportista': {
+                        'id': deportista.id,
+                        'nombre': deportista.persona.nombre,
+                        'apellido': deportista.persona.apellido,
+                    },
+                    'socio_actual': {
+                        'id': vinculo_actual.socio.socio.id,
+                        'nombre': vinculo_actual.socio.socio.persona.nombre,
+                        'apellido': vinculo_actual.socio.socio.persona.apellido,
+                    },
+                    'socio_destino': {
+                        'id': socio.id,
+                        'nombre': socio.persona.nombre,
+                        'apellido': socio.persona.apellido,
+                    },
+                }, status=status.HTTP_409_CONFLICT)
+
+        SocioDeportista.objects.filter(
+            deportista=deportista, activo=True
+        ).update(activo=False)
+
+        vinculo, _ = SocioDeportista.objects.get_or_create(
+            socio=pertenencia,
+            deportista=deportista,
+            defaults={
+                'tipo_responsabilidad': tipo_responsabilidad,
+                'es_responsable_principal': True,
+            },
+        )
+        vinculo.activo = True
+        vinculo.tipo_responsabilidad = tipo_responsabilidad
+        vinculo.save()
+
+        logger.info(
+            'Deportista %s vinculado a socio %s por %s',
+            deportista, socio, request.user
+        )
+
+        vinculos = SocioDeportista.objects.filter(
+            socio__socio=socio, activo=True
+        ).select_related('deportista__persona')
+        data = [
+            {
+                'id': v.deportista.id,
+                'nombre': v.deportista.persona.nombre,
+                'apellido': v.deportista.persona.apellido,
+                'tipo_responsabilidad': v.tipo_responsabilidad,
+                'es_principal': v.es_responsable_principal,
+            }
+            for v in vinculos
+        ]
+        return Response(data, status=status.HTTP_200_OK)
 
 
 class PertenenciaSocioClubViewSet(viewsets.ModelViewSet):

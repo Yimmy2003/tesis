@@ -115,7 +115,14 @@ export function ClubesPage() {
                       </div>
                     )}
                     <div>
-                      <div className="font-medium text-slate-800">{c.nombre}</div>
+                      <div className="font-medium text-slate-800">
+                        {c.nombre}
+                        {c.es_liga_cantonal && (
+                          <span className="ml-2 inline-block px-2 py-0.5 bg-purple-100 text-purple-700 rounded text-xs font-medium align-middle">
+                            Liga Cantonal
+                          </span>
+                        )}
+                      </div>
                       {c.direccion && (
                         <div className="text-xs text-slate-500">{c.direccion}</div>
                       )}
@@ -177,7 +184,14 @@ export function ClubesPage() {
                     </div>
                   )}
                   <div>
-                    <div className="font-medium text-slate-800">{c.nombre}</div>
+                    <div className="font-medium text-slate-800">
+                      {c.nombre}
+                      {c.es_liga_cantonal && (
+                        <span className="ml-2 inline-block px-2 py-0.5 bg-purple-100 text-purple-700 rounded text-xs font-medium align-middle">
+                          Liga Cantonal
+                        </span>
+                      )}
+                    </div>
                     {c.direccion && (
                       <div className="text-xs text-slate-500">{c.direccion}</div>
                     )}

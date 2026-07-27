@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../hooks/useAuth';
 import { Icon, type IconName } from '../components/ui/Icon';
-import { asistenciaService } from '../services/api';
+import { asistenciaService, deportivoService } from '../services/api';
 
 interface CardItem {
   title: string;
@@ -20,6 +20,14 @@ export function DashboardPage() {
     queryKey: ['asistencias', 'resumen_semanal'],
     queryFn: () => asistenciaService.getResumenSemanal().then((r) => r.data),
   });
+
+  const { data: novatos } = useQuery({
+    queryKey: ['deportistas', 'novatos'],
+    queryFn: () => deportivoService.getAll({ es_novato: true }).then((r) => r.data.results),
+    enabled: isAdmin,
+  });
+
+  const novatosPendientes = novatos?.filter((d) => d.requiere_revision_novato) ?? [];
 
   const cards: CardItem[] = [
     {
@@ -144,6 +152,35 @@ export function DashboardPage() {
               </div>
             </div>
           )}
+        </div>
+      )}
+
+      {isAdmin && novatosPendientes.length > 0 && (
+        <div className="bg-white p-5 rounded-lg shadow-sm border border-orange-200">
+          <div className="flex items-center gap-2 mb-4">
+            <span className="text-orange-500 text-lg">⚠</span>
+            <h3 className="font-semibold text-orange-800">Novatos pendientes de revisión</h3>
+            <span className="px-2 py-0.5 bg-orange-100 text-orange-700 rounded text-xs font-medium">
+              {novatosPendientes.length}
+            </span>
+          </div>
+          <div className="space-y-2">
+            {novatosPendientes.map((n) => (
+              <Link
+                key={n.id}
+                to={`/deportistas/${n.id}`}
+                className="flex items-center justify-between p-3 bg-orange-50 rounded hover:bg-orange-100 transition-colors"
+              >
+                <div>
+                  <span className="font-medium text-slate-800">{n.nombre} {n.apellido}</span>
+                  {n.tiempo_en_novato && (
+                    <span className="text-xs text-orange-600 ml-2">{n.tiempo_en_novato}</span>
+                  )}
+                </div>
+                <span className="text-blue-600 text-sm hover:underline">Ver →</span>
+              </Link>
+            ))}
+          </div>
         </div>
       )}
 

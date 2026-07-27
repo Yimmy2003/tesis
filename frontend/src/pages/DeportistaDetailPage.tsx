@@ -45,7 +45,7 @@ export function DeportistaDetailPage() {
 
   const setNovatoMutation = useMutation({
     mutationFn: () =>
-      deportivoService.setNovato(Number(id), 'asignar'),
+      deportivoService.setNovato(Number(id), 'promover'),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['deportista'] });
       queryClient.invalidateQueries({ queryKey: ['deportistas'] });
@@ -226,23 +226,31 @@ export function DeportistaDetailPage() {
           )}
 
           {deportista.es_novato ? (
-            <div className="p-3 bg-yellow-50 border border-yellow-200 rounded-lg flex-1">
-              <p className="text-sm text-yellow-800 font-medium">✓ Este deportista es novato</p>
-              <p className="text-xs text-yellow-600 mt-1">Designación permanente e irreversible.</p>
-              {deportista.tiempo_en_novato && (
-                <p className="text-xs text-yellow-600 mt-1">Tiempo como novato: {deportista.tiempo_en_novato}</p>
-              )}
-            </div>
-          ) : (
-            isAdmin && (
-              <button
-                onClick={() => setShowNovatoConfirm(true)}
-                className="px-4 py-2 bg-green-600 text-white rounded-lg text-sm hover:bg-green-700 transition-colors"
-              >
-                Hacer Novato
-              </button>
+            deportista.requiere_revision_novato ? (
+              <div className="p-3 bg-orange-50 border border-orange-200 rounded-lg flex-1">
+                <p className="text-sm text-orange-800 font-medium">⚠ Este deportista lleva demasiado tiempo como novato</p>
+                {deportista.tiempo_en_novato && (
+                  <p className="text-xs text-orange-600 mt-1">Tiempo como novato: {deportista.tiempo_en_novato}</p>
+                )}
+                <p className="text-xs text-orange-600 mt-1">¿Deseas promoverlo a nadador o mantenerlo como novato?</p>
+                {isAdmin && (
+                  <button
+                    onClick={() => setShowNovatoConfirm(true)}
+                    className="mt-2 px-3 py-1 bg-orange-600 text-white rounded text-xs hover:bg-orange-700 transition-colors"
+                  >
+                    Promover a Nadador
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="p-3 bg-yellow-50 border border-yellow-200 rounded-lg flex-1">
+                <p className="text-sm text-yellow-800 font-medium">✓ Este deportista es novato</p>
+                {deportista.tiempo_en_novato && (
+                  <p className="text-xs text-yellow-600 mt-1">Tiempo como novato: {deportista.tiempo_en_novato}</p>
+                )}
+              </div>
             )
-          )}
+          ) : null}
         </div>
       </div>
 
@@ -393,9 +401,9 @@ export function DeportistaDetailPage() {
         onClose={() => setShowNovatoConfirm(false)}
         onConfirm={() => setNovatoMutation.mutate()}
         title="⚠️ Advertencia"
-        message={`Estás a punto de marcar a ${deportista.nombre} ${deportista.apellido} como novato.`}
-        warningText="Esta acción es permanente e irreversible. Una vez que un deportista es designado novato, no podrá revertirse."
-        confirmLabel="Sí, hacer novato"
+        message={`¿Estás seguro que quieres promover a ${deportista.nombre} ${deportista.apellido} a nadador?`}
+        warningText="Esta acción finaliza su período de novato. El deportista pasará a ser nadador activo."
+        confirmLabel="Sí, promover a nadador"
         variant="danger"
         isPending={setNovatoMutation.isPending}
       />

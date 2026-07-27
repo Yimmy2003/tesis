@@ -65,6 +65,7 @@ export const deportivoService = {
     observaciones_medicas?: string;
     representantes?: Representante[];
     club?: number | null;
+    socio_id?: number | null;
   }) => {
     const formData = new FormData();
     formData.append('nombre', data.nombre);
@@ -77,18 +78,13 @@ export const deportivoService = {
     if (data.observaciones_medicas) formData.append('observaciones_medicas', data.observaciones_medicas);
     if (data.foto) formData.append('foto', data.foto);
     if (data.club) formData.append('club', String(data.club));
+    if (data.socio_id) formData.append('socio_id', String(data.socio_id));
     if (data.representantes) {
-      data.representantes.forEach((rep, i) => {
-        Object.entries(rep).forEach(([key, value]) => {
-          if (value !== undefined && value !== null) {
-            formData.append(`representantes[${i}][${key}]`, String(value));
-          }
-        });
-      });
+      formData.append('representantes', JSON.stringify(data.representantes));
     }
     return api.post<Deportista>('/deportistas/', formData, { headers: { 'Content-Type': 'multipart/form-data' } });
   },
-  update: (id: number, data: Omit<Partial<Deportista>, 'foto'> & { representantes?: Representante[]; foto?: File | null }) => {
+  update: (id: number, data: Omit<Partial<Deportista>, 'foto' | 'socio_asociado'> & { representantes?: Representante[]; foto?: File | null; socio_id?: number | null }) => {
     const formData = new FormData();
     if (data.nombre !== undefined) formData.append('nombre', data.nombre);
     if (data.apellido !== undefined) formData.append('apellido', data.apellido);
@@ -102,19 +98,14 @@ export const deportivoService = {
     if (data.club !== undefined) formData.append('club', data.club === null ? '' : String(data.club));
     if (data.activo !== undefined) formData.append('activo', String(data.activo));
     if (data.es_novato !== undefined) formData.append('es_novato', String(data.es_novato));
+    if (data.socio_id !== undefined) formData.append('socio_id', data.socio_id === null ? '' : String(data.socio_id));
     if (data.representantes) {
-      data.representantes.forEach((rep, i) => {
-        Object.entries(rep).forEach(([key, value]) => {
-          if (value !== undefined && value !== null) {
-            formData.append(`representantes[${i}][${key}]`, String(value));
-          }
-        });
-      });
+      formData.append('representantes', JSON.stringify(data.representantes));
     }
     return api.patch<Deportista>(`/deportistas/${id}/`, formData, { headers: { 'Content-Type': 'multipart/form-data' } });
   },
   toggleActivo: (id: number) => api.patch<Deportista>(`/deportistas/${id}/toggle_activo/`),
-  setNovato: (id: number, action: 'asignar' | 'quitar') =>
+  setNovato: (id: number, action: 'asignar' | 'quitar' | 'promover') =>
     api.patch<Deportista>(`/deportistas/${id}/novato/`, { action }),
   getTiempos: (id: number, estilo?: string) => {
     const query = estilo ? `?estilo=${estilo}` : '';
@@ -135,15 +126,33 @@ export const deportivoService = {
     api.get<{ id: number; nombre: string; fecha_entrada_novato: string; tiempo_en_novato: string }[]>(
       '/deportistas/pagos_novatos_basico/'
     ),
-  pagar: (id: number, data: { monto: number; metodo_pago?: string; notas?: string; numero_comprobante?: string; comprobante_imagen?: File | null }) => {
+  pagar: (id: number, data: { monto: number; mes_correspondiente: string; metodo_pago?: string; notas?: string; numero_comprobante?: string; comprobante_imagen?: File | null }) => {
     const formData = new FormData();
     formData.append('monto', String(data.monto));
+    formData.append('mes_correspondiente', data.mes_correspondiente);
     if (data.metodo_pago) formData.append('metodo_pago', data.metodo_pago);
     if (data.notas) formData.append('notas', data.notas);
     if (data.numero_comprobante) formData.append('numero_comprobante', data.numero_comprobante);
     if (data.comprobante_imagen) formData.append('comprobante_imagen', data.comprobante_imagen);
     return api.post(`/deportistas/${id}/pagar/`, formData);
   },
+  verificarCedula: (cedula: string) =>
+    api.get<{
+      existe: boolean;
+      persona_id?: number;
+      nombre?: string;
+      apellido?: string;
+      fecha_nacimiento?: string;
+      telefono?: string;
+      email?: string;
+      direccion?: string;
+      club_id?: number | null;
+      club_nombre?: string | null;
+      tiene_deportista?: boolean;
+      tiene_socio?: boolean;
+      es_mayor_de_edad?: boolean;
+      edad?: number;
+    }>(`/deportistas/verificar-cedula/?cedula=${encodeURIComponent(cedula)}`),
 };
 
 export const tiempoService = {
@@ -164,8 +173,18 @@ export const pagoHistorialService = {
   getAll: () => api.get<PagoHistorial[]>('/pagos/'),
   getByDeportista: (deportistaId: number) =>
     api.get<PagoHistorial[]>(`/pagos/por_deportista/?deportista_id=${deportistaId}`),
-  create: (data: { Deportista: number; monto: number; metodo_pago?: string; notas?: string }) =>
+  create: (data: { Deportista: number; monto: number; mes_correspondiente: string; metodo_pago?: string; notas?: string }) =>
     api.post<PagoHistorial>('/pagos/', data),
+  resumenFinanciero: () =>
+    api.get<{
+      semana: { total: number; cantidad: number };
+      mes: { total: number; cantidad: number };
+      total_general: number;
+      por_mes: { mes: string; total: number; cantidad: number }[];
+      por_metodo: { metodo_pago: string; total: number; cantidad: number }[];
+    }>('/pagos/resumen_financiero/'),
+  anular: (id: number, motivo_anulacion: string) =>
+    api.patch<PagoHistorial>(`/pagos/${id}/anular/`, { motivo_anulacion }),
 };
 
 export const clubService = {
@@ -290,6 +309,15 @@ export const socioService = {
     api.patch<Socio>(`/socios/${id}/desactivar/`, { motivo }),
   getDeportistas: (id: number) =>
     api.get<{ id: number; nombre: string; apellido: string; tipo_responsabilidad: string; es_principal: boolean }[]>(`/socios/${id}/deportistas/`),
+  vincularDeportista: (id: number, deportistaId: number, confirmar?: boolean) =>
+    api.post<{ id: number; nombre: string; apellido: string; tipo_responsabilidad: string; es_principal: boolean }[]>(
+      `/socios/${id}/vincular-deportista/`,
+      {
+        deportista_id: deportistaId,
+        tipo_responsabilidad: 'PROPIO',
+        ...(confirmar ? { confirmar_reasignacion: true } : {}),
+      }
+    ),
 };
 
 export const competenciaService = {

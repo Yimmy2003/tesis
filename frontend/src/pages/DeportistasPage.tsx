@@ -175,6 +175,11 @@ export function DeportistasPage() {
                       <span className="px-2 py-1 bg-blue-50 rounded text-sm text-blue-700">
                         {d.club_info.nombre}
                       </span>
+                      {d.club_info.es_liga_cantonal && (
+                        <span className="px-1.5 py-0.5 bg-purple-100 text-purple-700 rounded text-xs font-medium">
+                          LC
+                        </span>
+                      )}
                     </div>
                   ) : (
                     <span className="text-slate-400 text-sm">—</span>
@@ -211,22 +216,27 @@ export function DeportistasPage() {
                 </td>
                 <td className="p-3">
                   {d.es_novato ? (
-                    <span className="text-green-600 text-sm font-medium">✓ Novato</span>
-                  ) : (
-                    isAdmin && (
-                      <button
-                        onClick={() => setConfirmModal({
-                          show: true,
-                          nombre: `${d.nombre} ${d.apellido}`,
-                          id: d.id,
-                          textoConfirmacion: ''
-                        })}
-                        className="text-blue-600 text-sm hover:underline"
-                      >
-                        Hacer novato
-                      </button>
+                    d.requiere_revision_novato ? (
+                      <div className="flex items-center gap-1">
+                        <span className="text-orange-600 text-sm font-medium">⚠ Novato vencido</span>
+                        {isAdmin && (
+                          <button
+                            onClick={() => setConfirmModal({
+                              show: true,
+                              nombre: `${d.nombre} ${d.apellido}`,
+                              id: d.id,
+                              textoConfirmacion: ''
+                            })}
+                            className="text-blue-600 text-xs hover:underline"
+                          >
+                            Promover
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <span className="text-green-600 text-sm font-medium">✓ Novato</span>
                     )
-                  )}
+                  ) : null}
                 </td>
                 <td className="p-3">
                   <div className="flex flex-col sm:flex-row gap-1 sm:gap-3">
@@ -293,7 +303,10 @@ export function DeportistasPage() {
                 ) : (
                   <span className="px-2 py-0.5 bg-red-100 text-red-700 rounded text-xs font-medium">Inactivo</span>
                 )}
-                {d.es_novato && (
+                {d.es_novato && d.requiere_revision_novato && (
+                  <span className="text-orange-600 text-xs font-medium">⚠ Novato vencido</span>
+                )}
+                {d.es_novato && !d.requiere_revision_novato && (
                   <span className="text-green-600 text-xs font-medium">✓ Novato</span>
                 )}
               </div>
@@ -304,7 +317,7 @@ export function DeportistasPage() {
                 >
                   Ver más
                 </button>
-                {!d.es_novato && isAdmin && (
+                {d.es_novato && d.requiere_revision_novato && isAdmin && (
                   <button
                     onClick={() => setConfirmModal({
                       show: true,
@@ -314,7 +327,7 @@ export function DeportistasPage() {
                     })}
                     className="text-blue-600 text-sm hover:underline"
                   >
-                    Hacer novato
+                    Promover
                   </button>
                 )}
                 {isAdmin && (
@@ -347,13 +360,13 @@ export function DeportistasPage() {
         show={confirmModal.show}
         onClose={() => setConfirmModal({ show: false, nombre: '', id: 0, textoConfirmacion: '' })}
         onConfirm={() => {
-          setNovatoMutation.mutate({ id: confirmModal.id, action: 'asignar' });
+          setNovatoMutation.mutate({ id: confirmModal.id, action: 'promover' });
           setConfirmModal({ show: false, nombre: '', id: 0, textoConfirmacion: '' });
         }}
         title="⚠️ Advertencia"
-        message={`Estás a punto de marcar a ${confirmModal.nombre} como novato.`}
-        warningText="Esta acción es permanente e irreversible. Una vez que un deportista es designado novato, no podrá revertirse."
-        confirmLabel="Sí, hacer novato"
+        message={`¿Estás seguro que quieres promover a ${confirmModal.nombre} a nadador?`}
+        warningText="Esta acción finaliza su período de novato. El deportista pasará a ser nadador activo."
+        confirmLabel="Sí, promover a nadador"
         variant="danger"
         isPending={setNovatoMutation.isPending}
       />

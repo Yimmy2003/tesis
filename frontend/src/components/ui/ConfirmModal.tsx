@@ -10,8 +10,10 @@ interface ConfirmModalProps {
   message: string;
   warningText?: string;
   confirmLabel?: string;
-  variant?: 'danger' | 'warning';
+  cancelLabel?: string;
+  variant?: 'danger' | 'warning' | 'info';
   isPending?: boolean;
+  requireConfirmationText?: boolean;
 }
 
 export function ConfirmModal({
@@ -22,8 +24,10 @@ export function ConfirmModal({
   message,
   warningText,
   confirmLabel = 'Confirmar',
+  cancelLabel = 'Cancelar',
   variant = 'danger',
   isPending = false,
+  requireConfirmationText = true,
 }: ConfirmModalProps) {
   const [confirmText, setConfirmText] = useState('');
 
@@ -31,7 +35,7 @@ export function ConfirmModal({
     if (!show) setConfirmText('');
   }, [show]);
 
-  const isConfirmed = confirmText.toLowerCase().trim() === 'confirmar';
+  const isConfirmed = !requireConfirmationText || confirmText.toLowerCase().trim() === 'confirmar';
 
   return (
     <Modal show={show} onClose={onClose} title={title}>
@@ -41,10 +45,12 @@ export function ConfirmModal({
         <div className={`p-3 rounded-lg mb-4 ${
           variant === 'danger'
             ? 'bg-red-50 border border-red-200'
-            : 'bg-amber-50 border border-amber-200'
+            : variant === 'warning'
+            ? 'bg-amber-50 border border-amber-200'
+            : 'bg-blue-50 border border-blue-200'
         }`}>
           <p className={`text-sm font-medium flex items-center gap-1 ${
-            variant === 'danger' ? 'text-red-700' : 'text-amber-700'
+            variant === 'danger' ? 'text-red-700' : variant === 'warning' ? 'text-amber-700' : 'text-blue-700'
           }`}>
             <Icon name="warning" className="w-4 h-4 shrink-0" />
             {warningText}
@@ -52,23 +58,27 @@ export function ConfirmModal({
         </div>
       )}
 
-      <p className="text-slate-600 mb-2 text-sm">
-        Escribe <strong>"confirmar"</strong> para continuar:
-      </p>
-      <input
-        type="text"
-        value={confirmText}
-        onChange={(e) => setConfirmText(e.target.value)}
-        placeholder="Escribe confirmar"
-        className="w-full p-3 border border-slate-300 rounded-lg mb-4 focus:outline-none focus:ring-2 focus:ring-blue-500"
-      />
+      {requireConfirmationText && (
+        <>
+          <p className="text-slate-600 mb-2 text-sm">
+            Escribe <strong>"confirmar"</strong> para continuar:
+          </p>
+          <input
+            type="text"
+            value={confirmText}
+            onChange={(e) => setConfirmText(e.target.value)}
+            placeholder="Escribe confirmar"
+            className="w-full p-3 border border-slate-300 rounded-lg mb-4 focus:outline-none focus:ring-2 focus:ring-blue-500"
+          />
+        </>
+      )}
 
       <div className="flex gap-2">
         <button
           onClick={onClose}
           className="flex-1 py-2.5 bg-slate-200 text-slate-700 rounded-lg hover:bg-slate-300 transition-colors"
         >
-          Cancelar
+          {cancelLabel}
         </button>
         <button
           onClick={() => {
@@ -78,7 +88,9 @@ export function ConfirmModal({
           className={`flex-1 py-2.5 text-white rounded-lg disabled:opacity-50 transition-colors ${
             variant === 'danger'
               ? 'bg-red-600 hover:bg-red-700'
-              : 'bg-amber-600 hover:bg-amber-700'
+              : variant === 'warning'
+              ? 'bg-amber-600 hover:bg-amber-700'
+              : 'bg-blue-600 hover:bg-blue-700'
           }`}
         >
           {isPending ? 'Procesando...' : confirmLabel}
