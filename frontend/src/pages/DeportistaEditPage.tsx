@@ -1,7 +1,7 @@
 import { useState, useMemo, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { deportivoService, clubService, socioService, unwrapList } from '../services/api';
+import { deportivoService, clubService, socioService, horarioService, unwrapList } from '../services/api';
 import { useToast } from '../hooks/useToast';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { SearchableSelect } from '../components/ui/SearchableSelect';
@@ -54,6 +54,7 @@ export function DeportistaEditPage() {
   const [representantes, setRepresentantes] = useState<Representante[]>([]);
   const [fotoFile, setFotoFile] = useState<File | null>(null);
   const [fotoPreview, setFotoPreview] = useState<string | null>(null);
+  const [horariosSeleccionados, setHorariosSeleccionados] = useState<number[]>([]);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [showConfirm, setShowConfirm] = useState(false);
 
@@ -67,6 +68,17 @@ export function DeportistaEditPage() {
     queryKey: ['clubes', 'activos'],
     queryFn: () => clubService.getActivos().then((r) => r.data),
   });
+
+  const { data: horarios = [] } = useQuery({
+    queryKey: ['horarios', 'activos'],
+    queryFn: () => horarioService.getAll({ activo: 'true' }).then((r) => r.data),
+  });
+
+  const toggleHorario = (id: number) => {
+    setHorariosSeleccionados((prev) =>
+      prev.includes(id) ? prev.filter((h) => h !== id) : [...prev, id]
+    );
+  };
 
   const { data: sociosRaw = [] } = useQuery({
     queryKey: ['socios', 'activos'],
@@ -124,6 +136,9 @@ export function DeportistaEditPage() {
           relacion: r.relacion,
           es_principal: r.es_principal,
         })));
+      }
+      if (deportista.horarios_info) {
+        setHorariosSeleccionados(deportista.horarios_info.map((h) => h.id));
       }
       if (deportista.foto_url) {
         setFotoPreview(deportista.foto_url);
@@ -228,6 +243,7 @@ export function DeportistaEditPage() {
       socio_id: formData.socio_id ? Number(formData.socio_id) : null,
       representantes: reps,
       foto: fotoFile,
+      horarios: horariosSeleccionados,
     });
     setShowConfirm(false);
   };
@@ -477,6 +493,57 @@ export function DeportistaEditPage() {
               <span className="text-sm text-blue-700">
                 Categoría calculada: <strong>{categoria}</strong>
               </span>
+            </div>
+          )}
+        </div>
+
+        {/* Horarios habituales */}
+        <div className="bg-white p-6 rounded-lg shadow-sm border border-slate-200 space-y-3">
+          <div className="border-b border-slate-200 pb-2">
+            <h2 className="text-lg font-semibold text-slate-700">Horarios Habituales</h2>
+            <p className="text-xs text-slate-500 mt-1">
+              El deportista aparecerá precargado en la toma de asistencia de estos horarios.
+            </p>
+          </div>
+
+          {horarios.length === 0 ? (
+            <p className="text-sm text-slate-400">
+              Aún no hay horarios configurados. Un administrador debe crearlos en la sección 'Horarios'.
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {horarios.map((h) => {
+                const activo = horariosSeleccionados.includes(h.id);
+                return (
+                  <button
+                    key={h.id}
+                    type="button"
+                    onClick={() => toggleHorario(h.id)}
+                    className={`flex items-center gap-3 p-3 rounded-lg border text-left transition-colors ${
+                      activo
+                        ? 'border-blue-500 bg-blue-50'
+                        : 'border-slate-200 bg-white hover:bg-slate-50'
+                    }`}
+                  >
+                    <span
+                      className={`w-10 h-10 rounded-lg flex items-center justify-center font-bold text-sm shrink-0 ${
+                        activo ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-500'
+                      }`}
+                    >
+                      {h.hora.slice(0, 5)}
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block text-sm font-medium text-slate-800 truncate">
+                        {h.etiqueta || 'Sin etiqueta'}
+                      </span>
+                      <span className="block text-xs text-slate-500">
+                        {h.dias_semana.join(', ')}
+                      </span>
+                    </span>
+                    {activo && <span className="ml-auto text-blue-600 font-bold">✓</span>}
+                  </button>
+                );
+              })}
             </div>
           )}
         </div>

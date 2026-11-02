@@ -306,6 +306,31 @@ export function DeportistaDetailPage() {
         </>
       )}
 
+      {/* Horarios habituales */}
+      {deportista.horarios_info && deportista.horarios_info.length > 0 && (
+        <div className="bg-white p-4 rounded-lg shadow-sm border border-slate-200">
+          <h2 className="font-semibold text-slate-800 mb-3">Horarios Habituales</h2>
+          <div className="flex flex-wrap gap-2">
+            {deportista.horarios_info.map((h) => (
+              <span
+                key={h.id}
+                className="flex items-center gap-2 px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50"
+              >
+                <span className="w-8 h-8 rounded bg-blue-600 text-white flex items-center justify-center text-xs font-bold">
+                  {h.hora.slice(0, 5)}
+                </span>
+                <span>
+                  <span className="block text-xs font-medium text-slate-800">
+                    {h.etiqueta || 'Sin etiqueta'}
+                  </span>
+                  <span className="block text-[10px] text-slate-500">{h.dias_semana.join(', ')}</span>
+                </span>
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Asistencia */}
       {estadisticasAsistencia && (
         <div className="bg-white p-4 rounded-lg shadow-sm border border-slate-200">
@@ -313,7 +338,7 @@ export function DeportistaDetailPage() {
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4">
             <div className="p-3 bg-slate-50 rounded text-center">
               <div className="text-2xl font-bold text-slate-800">{estadisticasAsistencia.total}</div>
-              <div className="text-xs text-slate-500">Total sesiones</div>
+              <div className="text-xs text-slate-500">Total registros</div>
             </div>
             <div className="p-3 bg-green-50 rounded text-center">
               <div className="text-2xl font-bold text-green-600">{estadisticasAsistencia.presentes}</div>
@@ -340,9 +365,9 @@ export function DeportistaDetailPage() {
                       <span className="font-medium text-xs sm:text-sm">
                         {new Date(a.fecha + 'T12:00:00').toLocaleDateString('es-MX', { day: '2-digit', month: 'short' })}
                       </span>
-                      {a.sesion && a.sesion !== 'unic' && (
-                        <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-slate-200 text-slate-600">
-                          {a.sesion === 'manana' ? 'AM' : 'PM'}
+                      {a.horario_nombre && (
+                        <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200">
+                          {a.horario_nombre}
                         </span>
                       )}
                     </div>

@@ -64,6 +64,14 @@ export interface Deportista {
   club_info: { id: number; nombre: string; logo_url: string | null } | null;
   ultima_asistencia: { fecha: string; presente: boolean } | null;
   socio_asociado: { id: number; nombre: string; apellido: string; tipo_responsabilidad: string } | null;
+  horarios_info: {
+    id: number;
+    hora: string;
+    etiqueta: string;
+    nombre: string;
+    activo: boolean;
+    dias_semana: string[];
+  }[];
 }
 
 export interface Tiempo {
@@ -173,6 +181,20 @@ export interface CobranzaResponse {
   dia_limite_pagos: number;
 }
 
+export interface Horario {
+  id: number;
+  hora: string;
+  etiqueta: string;
+  activo: boolean;
+  lunes: boolean;
+  martes: boolean;
+  miercoles: boolean;
+  jueves: boolean;
+  viernes: boolean;
+  sabado: boolean;
+  domingo: boolean;
+  dias_semana: string[];
+  nombre: string;
 }
 
 export interface Asistencia {
@@ -180,7 +202,8 @@ export interface Asistencia {
   deportista: number;
   nombre_deportista: string;
   fecha: string;
-  sesion: 'manana' | 'tarde' | 'unic';
+  horario: number;
+  horario_nombre: string | null;
   presente: boolean;
   observaciones: string;
   registrado_por: number | null;
@@ -197,6 +220,8 @@ export interface AsistenciaEstadisticas {
 
 export interface AsistenciaHistorialDia {
   fecha: string;
+  horario?: number;
+  horario_nombre?: string;
   total: number;
   presentes: number;
   ausentes: number;
@@ -205,7 +230,8 @@ export interface AsistenciaHistorialDia {
     deportista_id: number;
     nombre: string;
     presente: boolean;
-    sesion: 'manana' | 'tarde' | 'unic';
+    horario?: number;
+    horario_nombre?: string;
     observaciones: string;
     fecha_registro: string | null;
   }[];

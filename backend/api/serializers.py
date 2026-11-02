@@ -6,7 +6,7 @@ from django.utils import timezone
 from datetime import date
 from .models import (
     Usuario, Persona, Deportista, Representante, Tiempo, ConfigPago, PagoHistorial,
-    Club, Asistencia, Socio, PertenenciaSocioClub, SocioDeportista,
+    Club, Asistencia, Horario, Socio, PertenenciaSocioClub, SocioDeportista,
     Competencia, ParticipacionCompetencia
 )
 
@@ -157,6 +157,11 @@ class DeportistaSerializer(serializers.ModelSerializer):
     numero_documento = serializers.SerializerMethodField()
     meses_adeudados = serializers.SerializerMethodField()
     meses_adeudados_count = serializers.SerializerMethodField()
+    horarios_info = serializers.SerializerMethodField()
+    horarios_ids = serializers.PrimaryKeyRelatedField(
+        source='horarios', queryset=Horario.objects.all(),
+        many=True, required=False, write_only=True,
+    )
 
     class Meta:
         model = Deportista
@@ -167,7 +172,21 @@ class DeportistaSerializer(serializers.ModelSerializer):
             'ultimo_pago_monto', 'categoria', 'tiempo_en_novato', 'requiere_revision_novato', 'activo',
             'direccion', 'tipo_sangre', 'email_contacto', 'telefono', 'foto', 'foto_url',
             'observaciones_medicas', 'representantes', 'club', 'club_info', 'ultima_asistencia',
-            'socio_asociado', 'meses_adeudados', 'meses_adeudados_count'
+            'socio_asociado', 'meses_adeudados', 'meses_adeudados_count',
+            'horarios_info', 'horarios_ids'
+        ]
+
+    def get_horarios_info(self, obj):
+        return [
+            {
+                'id': h.id,
+                'hora': str(h.hora)[:5],
+                'etiqueta': h.etiqueta,
+                'nombre': str(h),
+                'activo': h.activo,
+                'dias_semana': h.dias_activos(),
+            }
+            for h in obj.horarios.all().order_by('hora')
         ]
 
     def get_nombre(self, obj):
@@ -268,6 +287,23 @@ class DeportistaSerializer(serializers.ModelSerializer):
             }
         return None
 
+    def update(self, instance, validated_data):
+        es_novato = validated_data.pop('es_novato', None)
+        for attr, value in validated_data.items():
+            if attr == 'horarios':
+                instance.horarios.set(value)
+            elif hasattr(instance, attr):
+                setattr(instance, attr, value)
+        if es_novato is not None:
+            if es_novato and not instance.es_novato:
+                instance.es_novato = True
+                instance.fecha_entrada_novato = timezone.localtime()
+            elif not es_novato and instance.es_novato:
+                instance.es_novato = False
+                instance.fecha_entrada_novato = None
+        instance.save()
+        return instance
+
 
 class DeportistaCreateSerializer(serializers.ModelSerializer):
     representantes = RepresentanteCreateSerializer(many=True, required=False)
@@ -281,6 +317,9 @@ class DeportistaCreateSerializer(serializers.ModelSerializer):
     email_contacto = serializers.EmailField(required=False, write_only=True, default='')
     telefono = serializers.CharField(max_length=30, required=False, write_only=True, default='')
     numero_documento = serializers.CharField(max_length=30, required=False, write_only=True, default='')
+    horarios = serializers.PrimaryKeyRelatedField(
+        queryset=Horario.objects.all(), many=True, required=False,
+    )
 
     class Meta:
         model = Deportista
@@ -288,7 +327,7 @@ class DeportistaCreateSerializer(serializers.ModelSerializer):
             'id', 'nombre', 'apellido', 'fecha_nacimiento', 'activo',
             'direccion', 'tipo_sangre', 'email_contacto', 'telefono', 'foto',
             'observaciones_medicas', 'representantes', 'club', 'socio_id',
-            'numero_documento', 'persona_id_existente'
+            'numero_documento', 'persona_id_existente', 'horarios'
         ]
 
     def to_internal_value(self, data):
@@ -415,6 +454,7 @@ class DeportistaCreateSerializer(serializers.ModelSerializer):
 
     def create(self, validated_data):
         representantes_data = validated_data.pop('representantes', [])
+        horarios = validated_data.pop('horarios', [])
         socio_id = validated_data.pop('socio_id', None)
         persona_id_existente = validated_data.pop('persona_id_existente', None)
         numero_documento = validated_data.pop('numero_documento', '').strip()
@@ -444,6 +484,8 @@ class DeportistaCreateSerializer(serializers.ModelSerializer):
         deportista = Deportista.objects.create(
             persona=persona, fecha_entrada_novato=timezone.now(), **validated_data
         )
+        if horarios:
+            deportista.horarios.set(horarios)
         for rep_data in representantes_data:
             Representante.objects.create(deportista=deportista, **rep_data)
         if socio_id is not None:
@@ -608,11 +650,45 @@ class PagoDeportistaSerializer(serializers.Serializer):
         return data
 
 
+class HorarioSerializer(serializers.ModelSerializer):
+    dias_semana = serializers.SerializerMethodField()
+    nombre = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Horario
+        fields = [
+            'id', 'hora', 'etiqueta', 'activo', 'lunes', 'martes', 'miercoles',
+            'jueves', 'viernes', 'sabado', 'domingo', 'dias_semana', 'nombre'
+        ]
+
+    def get_dias_semana(self, obj):
+        return [label for label, campo in zip(Horario.DIA_LABELS, Horario.DIA_FIELDS) if getattr(obj, campo)]
+
+    def get_nombre(self, obj):
+        return str(obj)
+
+    def validate(self, attrs):
+        dias_enviados = [d for d in Horario.DIA_FIELDS if d in attrs]
+        if self.instance is not None:
+            for d in Horario.DIA_FIELDS:
+                if d not in dias_enviados:
+                    attrs[d] = getattr(self.instance, d)
+            dias_enviados = Horario.DIA_FIELDS
+        if not dias_enviados or not any(attrs.get(d, False) for d in dias_enviados):
+            raise serializers.ValidationError(
+                {'lunes': 'Debe seleccionar al menos un día de la semana.'}
+            )
+        return attrs
+
+
+DIAS_ES = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo']
+
+
 class AsistenciaLoteSerializer(serializers.Serializer):
     fecha = serializers.DateField()
-    sesion = serializers.ChoiceField(
-        choices=[('manana', 'Mañana'), ('tarde', 'Tarde'), ('unic', 'Única')],
-        default='unic'
+    horario = serializers.PrimaryKeyRelatedField(
+        queryset=Horario.objects.all(),
+        error_messages={'does_not_exist': 'El horario seleccionado no existe.'},
     )
     registros = serializers.ListField(
         child=serializers.DictField(),
@@ -620,10 +696,25 @@ class AsistenciaLoteSerializer(serializers.Serializer):
     )
 
     def validate_fecha(self, value):
-        from datetime import date
-        if value > date.today():
+        if value > timezone.localdate():
             raise serializers.ValidationError("No se puede registrar asistencia en el futuro")
         return value
+
+    def validate(self, data):
+        fecha = data.get('fecha')
+        horario = data.get('horario')
+        if fecha and horario:
+            if not horario.activo:
+                raise serializers.ValidationError(
+                    {'horario': f'El horario "{horario}" está desactivado. No se puede registrar asistencia.'}
+                )
+            if not horario.aplica_el_dia(fecha):
+                dias = ', '.join(horario.dias_activos())
+                raise serializers.ValidationError(
+                    {'horario': f'El horario "{horario}" no aplica para el día {DIAS_ES[fecha.weekday()]}. '
+                                f'Solo aplica: {dias}.'}
+                )
+        return data
 
 
 class PagoHistorialSerializer(serializers.ModelSerializer):
@@ -679,10 +770,11 @@ class PagoHistorialCreateSerializer(serializers.ModelSerializer):
 class AsistenciaSerializer(serializers.ModelSerializer):
     nombre_deportista = serializers.SerializerMethodField()
     nombre_registrado_por = serializers.SerializerMethodField()
+    horario_nombre = serializers.SerializerMethodField()
 
     class Meta:
         model = Asistencia
-        fields = ['id', 'deportista', 'nombre_deportista', 'fecha', 'sesion', 'presente', 'observaciones', 'registrado_por', 'nombre_registrado_por', 'fecha_registro']
+        fields = ['id', 'deportista', 'nombre_deportista', 'fecha', 'horario', 'horario_nombre', 'presente', 'observaciones', 'registrado_por', 'nombre_registrado_por', 'fecha_registro']
 
     def get_nombre_deportista(self, obj):
         return f"{obj.deportista.persona.nombre} {obj.deportista.persona.apellido}"
@@ -692,17 +784,40 @@ class AsistenciaSerializer(serializers.ModelSerializer):
             return f"{obj.registrado_por.first_name} {obj.registrado_por.last_name}".strip() or obj.registrado_por.email
         return None
 
+    def get_horario_nombre(self, obj):
+        return str(obj.horario) if obj.horario_id else None
+
 
 class AsistenciaCreateSerializer(serializers.ModelSerializer):
+    horario = serializers.PrimaryKeyRelatedField(
+        queryset=Horario.objects.all(),
+        error_messages={'does_not_exist': 'El horario seleccionado no existe.'},
+    )
+
     class Meta:
         model = Asistencia
-        fields = ['deportista', 'fecha', 'sesion', 'presente', 'observaciones']
+        fields = ['id', 'deportista', 'fecha', 'horario', 'presente', 'observaciones']
 
     def validate_fecha(self, value):
-        from datetime import date
-        if value > date.today():
+        if value > timezone.localdate():
             raise serializers.ValidationError("No se puede registrar asistencia en el futuro")
         return value
+
+    def validate(self, data):
+        fecha = data.get('fecha')
+        horario = data.get('horario')
+        if fecha and horario:
+            if not horario.activo:
+                raise serializers.ValidationError(
+                    {'horario': f'El horario "{horario}" está desactivado. No se puede registrar asistencia.'}
+                )
+            if not horario.aplica_el_dia(fecha):
+                dias = ', '.join(horario.dias_activos())
+                raise serializers.ValidationError(
+                    {'horario': f'El horario "{horario}" no aplica para el día {DIAS_ES[fecha.weekday()]}. '
+                                f'Solo aplica: {dias}.'}
+                )
+        return data
 
 
 # =====================================================

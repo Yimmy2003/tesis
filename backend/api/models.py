@@ -79,6 +79,7 @@ class Deportista(models.Model):
     foto = models.ImageField(upload_to='deportistas/fotos/', blank=True, null=True)
     observaciones_medicas = models.TextField(blank=True, default='')
     club = models.ForeignKey(Club, on_delete=models.SET_NULL, null=True, blank=True, related_name='deportistas')
+    horarios = models.ManyToManyField('Horario', blank=True, related_name='deportistas')
 
     def get_edad(self):
         from datetime import date
@@ -256,29 +257,60 @@ class PagoHistorial(models.Model):
         return f"{self.Deportista} - ${self.monto} ({self.fecha_pago.strftime('%Y-%m-%d')})"
 
 
-class Asistencia(models.Model):
-    class Sesion(models.TextChoices):
-        MANANA = 'manana', 'Mañana'
-        TARDE = 'tarde', 'Tarde'
-        UNICA = 'unic', 'Única'
+class Horario(models.Model):
+    DIA_FIELDS = ['lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado', 'domingo']
+    DIA_LABELS = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo']
+    DIA_ABREV = ['L', 'M', 'X', 'J', 'V', 'S', 'D']
 
+    hora = models.TimeField()
+    etiqueta = models.CharField(max_length=60, blank=True, default='')
+    activo = models.BooleanField(default=True)
+    lunes = models.BooleanField(default=True)
+    martes = models.BooleanField(default=True)
+    miercoles = models.BooleanField(default=True)
+    jueves = models.BooleanField(default=True)
+    viernes = models.BooleanField(default=True)
+    sabado = models.BooleanField(default=False)
+    domingo = models.BooleanField(default=False)
+    creado_en = models.DateTimeField(auto_now_add=True)
+    actualizado_en = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['hora', 'etiqueta']
+        verbose_name = 'Horario'
+        verbose_name_plural = 'Horarios'
+
+    def __str__(self):
+        nombre = f"{self.hora.strftime('%H:%M')}"
+        if self.etiqueta:
+            nombre += f" — {self.etiqueta}"
+        return nombre
+
+    def dias_activos(self):
+        return [label for label, campo in zip(self.DIA_LABELS, self.DIA_FIELDS) if getattr(self, campo)]
+
+    def aplica_el_dia(self, fecha):
+        return getattr(self, self.DIA_FIELDS[fecha.weekday()])
+
+
+class Asistencia(models.Model):
     deportista = models.ForeignKey(Deportista, on_delete=models.CASCADE, related_name='asistencias')
     fecha = models.DateField()
-    sesion = models.CharField(max_length=10, choices=Sesion.choices, default=Sesion.UNICA)
+    horario = models.ForeignKey(Horario, on_delete=models.PROTECT, related_name='asistencias')
     presente = models.BooleanField(default=False)
     observaciones = models.TextField(blank=True, default='')
     registrado_por = models.ForeignKey(Usuario, on_delete=models.SET_NULL, null=True, blank=True)
     fecha_registro = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        ordering = ['-fecha', 'deportista__persona__apellido']
-        unique_together = ['deportista', 'fecha', 'sesion']
+        ordering = ['-fecha', 'horario__hora', 'deportista__persona__apellido']
+        unique_together = ['deportista', 'fecha', 'horario']
         verbose_name = 'Asistencia'
         verbose_name_plural = 'Asistencias'
 
     def __str__(self):
         estado = 'Presente' if self.presente else 'Ausente'
-        return f"{self.deportista} - {self.fecha} ({estado})"
+        return f"{self.deportista} - {self.fecha} {self.horario} ({estado})"
 
 
 class Socio(models.Model):

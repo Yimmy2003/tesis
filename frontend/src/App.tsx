@@ -63,6 +63,7 @@ function AppRoutes() {
                 <Route path="/clubes/:id/editar" element={<AdminRoute><ClubFormPage /></AdminRoute>} />
                 <Route path="/asistencia" element={<AsistenciaPage />} />
                 <Route path="/asistencia/historial" element={<HistorialAsistenciaPage />} />
+                <Route path="/horarios" element={<AdminRoute><Navigate to="/config?tab=horarios" replace /></AdminRoute>} />
                 <Route path="/cartas" element={<CartasPage />} />
                 <Route path="/socios" element={<SociosPage />} />
                 <Route path="/socios/nuevo" element={<SocioFormPage />} />

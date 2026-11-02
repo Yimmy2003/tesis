@@ -12,7 +12,7 @@ from rest_framework.test import APITestCase
 from rest_framework import status
 from datetime import date, datetime, time, timedelta, timezone as dt_timezone
 
-from .models import Usuario, Persona, Deportista, Tiempo, ConfigPago, Socio, Club, PertenenciaSocioClub, SocioDeportista, PagoHistorial
+from .models import Usuario, Persona, Deportista, Tiempo, ConfigPago, Socio, Club, PertenenciaSocioClub, SocioDeportista, PagoHistorial, Horario, Asistencia
 
 
 class DeportistaModelTest(TestCase):
@@ -1918,6 +1918,380 @@ class ConfigPagoDiaLimiteTest(APITestCase):
         )
         resp = self.client.get('/api/pagos/cobranza/')
         self.assertEqual(resp.data['dia_limite_pagos'], 20)
+
+
+
+class HorarioModuleTest(APITestCase):
+    """Tests del módulo de Horarios y su integración con Asistencia."""
+
+    def setUp(self):
+        self.admin = Usuario.objects.create_user(
+            username='admin@test.com', email='admin@test.com',
+            password='admin123', rol='admin'
+        )
+        self.profesor = Usuario.objects.create_user(
+            username='profesor@test.com', email='profesor@test.com',
+            password='profesor123', rol='profesor'
+        )
+        self.client.force_authenticate(user=self.admin)
+        self.club_a = Club.objects.create(nombre='Club A', direccion='Dir A', activo=True)
+        self.club_b = Club.objects.create(nombre='Club B', direccion='Dir B', activo=True)
+        self.manana = Horario.objects.create(
+            hora=__import__('datetime').time(5, 30), etiqueta='Turno mañana',
+            lunes=True, martes=True, miercoles=True, jueves=True, viernes=True,
+            sabado=False, domingo=False,
+        )
+        self.sabado = Horario.objects.create(
+            hora=__import__('datetime').time(7, 0), etiqueta='Sábado',
+            lunes=False, martes=False, miercoles=False, jueves=False, viernes=False,
+            sabado=True, domingo=False,
+        )
+
+    def _crear_deportista(self, nombre='Ana', club=None):
+        persona = Persona.objects.create(
+            nombre=nombre, apellido='Paredes',
+            fecha_nacimiento=date(2010, 5, 15)
+        )
+        return Deportista.objects.create(persona=persona, club=club or self.club_a)
+
+    # ── Modelo ──
+
+    def test_aplica_el_dia(self):
+        from datetime import date
+        lunes = date(2026, 9, 28)
+        sabado = date(2026, 10, 3)
+        self.assertTrue(self.manana.aplica_el_dia(lunes))
+        self.assertFalse(self.manana.aplica_el_dia(sabado))
+        self.assertFalse(self.sabado.aplica_el_dia(lunes))
+        self.assertTrue(self.sabado.aplica_el_dia(sabado))
+
+    def test_horario_requiere_al_menos_un_dia(self):
+        response = self.client.post('/api/horarios/', {
+            'hora': '06:00', 'etiqueta': '',
+            'lunes': False, 'martes': False, 'miercoles': False,
+            'jueves': False, 'viernes': False, 'sabado': False, 'domingo': False,
+        }, format='json')
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    # ── CRUD Horarios (solo admin en mutaciones) ──
+
+    def test_admin_crea_actualiza_elimina_horario(self):
+        response = self.client.post('/api/horarios/', {
+            'hora': '06:00', 'etiqueta': 'Extra',
+            'lunes': True, 'martes': True, 'miercoles': True,
+            'jueves': True, 'viernes': True, 'sabado': False, 'domingo': False,
+        }, format='json')
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        hid = response.data['id']
+        self.assertEqual(response.data['dias_semana'], ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes'])
+
+        response = self.client.patch(f'/api/horarios/{hid}/', {'etiqueta': 'Extra nuevo'}, format='json')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['etiqueta'], 'Extra nuevo')
+
+        response = self.client.delete(f'/api/horarios/{hid}/')
+        self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
+
+    def test_no_admin_no_puede_mutar_horarios(self):
+        self.client.force_authenticate(user=self.profesor)
+        response = self.client.post('/api/horarios/', {
+            'hora': '06:00', 'etiqueta': 'X',
+            'lunes': True, 'martes': True, 'miercoles': True,
+            'jueves': True, 'viernes': True, 'sabado': False, 'domingo': False,
+        }, format='json')
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        response = self.client.delete(f'/api/horarios/{self.manana.id}/')
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        response = self.client.get('/api/horarios/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+    def test_lista_horarios_por_activo(self):
+        response = self.client.get('/api/horarios/?activo=true')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(all(h['activo'] for h in response.data))
+        ids = {h['id'] for h in response.data}
+        self.assertIn(self.manana.id, ids)
+        self.assertIn(self.sabado.id, ids)
+
+    # ── Asignación de horarios habituales (M2M) ──
+
+    def test_asignar_dos_horarios_habituales(self):
+        deportista = self._crear_deportista()
+        deportista.horarios.add(self.manana, self.sabado)
+        self.assertEqual(deportista.horarios.count(), 2)
+
+    def test_asignar_horarios_por_api_en_creacion(self):
+        response = self.client.post('/api/deportistas/', {
+            'nombre': 'Carlos', 'apellido': 'Ruiz',
+            'fecha_nacimiento': '2010-05-15', 'activo': True,
+            'club': self.club_a.id, 'horarios': [self.manana.id, self.sabado.id],
+        }, format='json')
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        deportista = Deportista.objects.get(pk=response.data['id'])
+        self.assertEqual(deportista.horarios.count(), 2)
+        self.assertEqual(
+            set(deportista.horarios.values_list('id', flat=True)),
+            {self.manana.id, self.sabado.id},
+        )
+
+    def test_update_horarios_habituales_por_api(self):
+        deportista = self._crear_deportista()
+        deportista.horarios.add(self.manana)
+        response = self.client.patch(f'/api/deportistas/{deportista.id}/', {
+            'horarios_ids': [self.sabado.id],
+        }, format='json')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        deportista.refresh_from_db()
+        self.assertEqual(
+            set(deportista.horarios.values_list('id', flat=True)),
+            {self.sabado.id},
+        )
+        detalle = self.client.get(f'/api/deportistas/{deportista.id}/')
+        self.assertEqual(len(detalle.data['horarios_info']), 1)
+        self.assertEqual(detalle.data['horarios_info'][0]['id'], self.sabado.id)
+
+    # ── Precarga: deportistas por horario habitual ──
+
+    def test_precarga_deportistas_por_horario(self):
+        deportista_lm = self._crear_deportista(nombre='Ana')
+        deportista_sab = self._crear_deportista(nombre='Luis')
+        deportista_sin = self._crear_deportista(nombre='Solo')
+        deportista_lm.horarios.add(self.manana, self.sabado)
+        deportista_sab.horarios.add(self.sabado)
+        deportista_sin.horarios.add(self.manana)
+
+        response = self.client.get(f'/api/deportistas/por_horario/?horario={self.sabado.id}')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        ids = {d['id'] for d in response.data}
+        self.assertEqual(ids, {deportista_lm.id, deportista_sab.id})
+        self.assertNotIn(deportista_sin.id, ids)
+
+    def test_precarga_horario_inexistente(self):
+        response = self.client.get('/api/deportistas/por_horario/?horario=9999')
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    # ── Toma de asistencia: lote con horario ──
+
+    def _dias(self):
+        """(lunes_pasado, dia_no_sabado) ancladas al día de la semana.
+
+        No dependen del día del mes en que se corran:
+        - `lunes_pasado`: día en que el horario 'Turno mañana' (L-V) SÍ aplica.
+        - `dia_no_sabado`: día en que el horario 'Sábado' NO aplica (para el
+          rechazo 400). Como el lunes no es sábado, sirve para ambos casos.
+        Ambas fechas quedan en el pasado porque la API no permite registrar
+        asistencia en el futuro.
+        """
+        from datetime import date
+        hoy = timezone.localdate()
+        lunes = hoy - timedelta(days=hoy.weekday())
+        if lunes >= hoy:                # si hoy es lunes, usamos el lunes pasado
+            lunes -= timedelta(days=7)
+        return lunes, lunes
+
+    def test_registrar_lote_con_horario(self):
+        hoy, _ = self._dias()
+        dep1 = self._crear_deportista(nombre='Ana')
+        dep2 = self._crear_deportista(nombre='Luis', club=self.club_b)
+        dep1.horarios.add(self.manana)
+        dep2.horarios.add(self.manana)
+        response = self.client.post('/api/asistencias/registrar_lote/', {
+            'fecha': str(hoy), 'horario': self.manana.id,
+            'registros': [
+                {'deportista': dep1.id, 'presente': True},
+                {'deportista': dep2.id, 'presente': False},
+            ],
+        }, format='json')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['registros_creados'], 2)
+        self.assertEqual(Asistencia.objects.filter(horario=self.manana).count(), 2)
+
+    def test_deportistas_de_distintos_clubes_juntos_en_el_lote(self):
+        hoy, _ = self._dias()
+        dep1 = self._crear_deportista(nombre='Ana', club=self.club_a)
+        dep2 = self._crear_deportista(nombre='Luis', club=self.club_b)
+        dep3 = self._crear_deportista(nombre='Leo', club=self.club_a)
+        dep1.horarios.add(self.manana)
+        dep2.horarios.add(self.manana)
+        response = self.client.post('/api/asistencias/registrar_lote/', {
+            'fecha': str(hoy), 'horario': self.manana.id,
+            'registros': [
+                {'deportista': dep1.id, 'presente': True},
+                {'deportista': dep2.id, 'presente': False},
+                {'deportista': dep3.id, 'presente': True},
+            ],
+        }, format='json')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        resumen = self.client.get(
+            f'/api/asistencias/por_club_fecha/?club_id={self.club_a.id},{self.club_b.id}'
+        )
+        self.assertEqual(resumen.status_code, status.HTTP_200_OK)
+        detalles = resumen.data[0]['detalles']
+        self.assertEqual(len(detalles), 3)
+        self.assertEqual(detalles[0]['horario'], self.manana.id)
+        self.assertEqual(detalles[0]['horario_nombre'], str(self.manana))
+
+    def test_excepcion_manual_deportista_sin_horario_habitual(self):
+        hoy, _ = self._dias()
+        dep_habitual = self._crear_deportista(nombre='Ana')
+        dep_excepcion = self._crear_deportista(nombre='Leo')  # NO tiene el horario
+        dep_habitual.horarios.add(self.manana)
+        response = self.client.post('/api/asistencias/registrar_lote/', {
+            'fecha': str(hoy), 'horario': self.manana.id,
+            'registros': [
+                {'deportista': dep_habitual.id, 'presente': True},
+                {'deportista': dep_excepcion.id, 'presente': True, 'observaciones': 'Excepción del día'},
+            ],
+        }, format='json')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(Asistencia.objects.filter(deportista=dep_excepcion).count(), 1)
+        a = Asistencia.objects.get(deportista=dep_excepcion)
+        self.assertEqual(a.horario, self.manana)
+        self.assertTrue(a.presente)
+
+    def test_registrar_con_horario_que_no_aplica_el_dia_rechaza_400(self):
+        hoy, no_aplica = self._dias()
+        dep = self._crear_deportista()
+        response = self.client.post('/api/asistencias/registrar_lote/', {
+            'fecha': str(no_aplica), 'horario': self.sabado.id,
+            'registros': [{'deportista': dep.id, 'presente': True}],
+        }, format='json')
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('horario', response.data)
+        self.assertEqual(Asistencia.objects.count(), 0)
+
+    def test_registrar_con_horario_desactivado_rechaza_400(self):
+        hoy, _ = self._dias()
+        dep = self._crear_deportista()
+        self.manana.activo = False
+        self.manana.save()
+        response = self.client.post('/api/asistencias/registrar_lote/', {
+            'fecha': str(hoy), 'horario': self.manana.id,
+            'registros': [{'deportista': dep.id, 'presente': True}],
+        }, format='json')
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(Asistencia.objects.count(), 0)
+
+    def test_registrar_lote_no_duplica_mismo_deportista_fecha_horario(self):
+        hoy, _ = self._dias()
+        dep = self._crear_deportista()
+        datos = {
+            'fecha': str(hoy), 'horario': self.manana.id,
+            'registros': [{'deportista': dep.id, 'presente': True}],
+        }
+        self.client.post('/api/asistencias/registrar_lote/', datos, format='json')
+        response = self.client.post(
+            '/api/asistencias/registrar_lote/', datos, format='json'
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            Asistencia.objects.filter(deportista=dep, fecha=hoy, horario=self.manana).count(),
+            1,
+        )
+
+    def test_crear_asistencia_simple_con_horario(self):
+        hoy, _ = self._dias()
+        dep = self._crear_deportista()
+        response = self.client.post('/api/asistencias/', {
+            'deportista': dep.id, 'fecha': str(hoy), 'horario': self.manana.id,
+            'presente': True,
+        }, format='json')
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(Asistencia.objects.get(pk=response.data['id']).horario, self.manana)
+
+    # ── Eliminar horario con asistencias → PROTECT ──
+
+    def test_eliminar_horario_con_asistencias_rechazado(self):
+        hoy, _ = self._dias()
+        dep = self._crear_deportista()
+        dep.horarios.add(self.manana)
+        self.client.post('/api/asistencias/registrar_lote/', {
+            'fecha': str(hoy), 'horario': self.manana.id,
+            'registros': [{'deportista': dep.id, 'presente': True}],
+        }, format='json')
+        response = self.client.delete(f'/api/horarios/{self.manana.id}/')
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertTrue(Horario.objects.filter(pk=self.manana.id).exists())
+
+    def test_eliminar_horario_sin_asistencias_ok(self):
+        horario_vacio = Horario.objects.create(
+            hora=__import__('datetime').time(9, 0), etiqueta='Vacío',
+            lunes=True, martes=True, miercoles=True,
+            jueves=True, viernes=True, sabado=False, domingo=False,
+        )
+        response = self.client.delete(f'/api/horarios/{horario_vacio.id}/')
+        self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
+        self.assertFalse(Horario.objects.filter(pk=horario_vacio.id).exists())
+
+    # ── Buscador de excepciones (parámetro buscar) ──
+
+    def test_busqueda_deportistas_por_nombre_apellido_cedula(self):
+        ana = self._crear_deportista('Ana')
+        self._crear_deportista('Luis')
+
+        por_nombre = self.client.get('/api/deportistas/?buscar=Ana').data['results']
+        self.assertEqual([d['id'] for d in por_nombre], [ana.id])
+
+        por_apellido = self.client.get('/api/deportistas/?buscar=Pared').data['results']
+        self.assertEqual(len(por_apellido), 2)
+
+        por_cedula = self.client.get('/api/deportistas/?buscar=999').data['results']
+        self.assertEqual(len(por_cedula), 0)
+
+    def test_busqueda_no_encuentra_inactivos(self):
+        ana = self._crear_deportista('Ana')
+        ana.activo = False
+        ana.save()
+        response = self.client.get('/api/deportistas/?buscar=Ana&activo=true')
+        self.assertEqual(response.data['results'], [])
+
+    # ── Historial agrupado por fecha + horario ──
+
+    def test_historial_agrupa_por_fecha_y_horario(self):
+        hoy, _ = self._dias()
+        dep_a = self._crear_deportista('Ana')
+        dep_b = self._crear_deportista('Luis', club=self.club_b)
+        for dep in (dep_a, dep_b):
+            dep.horarios.add(self.manana)
+        for dep in (dep_a, dep_b):
+            self.client.post('/api/asistencias/registrar_lote/', {
+                'fecha': str(hoy), 'horario': self.manana.id,
+                'registros': [{'deportista': dep.id, 'presente': True}],
+            }, format='json')
+
+        sabado_pasado = hoy - timedelta(days=1)
+        while sabado_pasado.weekday() != 5:
+            sabado_pasado -= timedelta(days=1)
+        self.client.post('/api/asistencias/registrar_lote/', {
+            'fecha': str(sabado_pasado), 'horario': self.sabado.id,
+            'registros': [{'deportista': dep_a.id, 'presente': False}],
+        }, format='json')
+
+        response = self.client.get(
+            f'/api/asistencias/por_club_fecha/?club_id={self.club_a.id},{self.club_b.id}'
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(response.data), 2)
+
+        por_fecha = {d['fecha']: d for d in response.data}
+        self.assertEqual(len(por_fecha[str(hoy)]['detalles']), 2)
+        self.assertEqual(por_fecha[str(hoy)]['horario'], self.manana.id)
+        self.assertIn('Turno mañana', por_fecha[str(hoy)]['horario_nombre'])
+        self.assertEqual(len(por_fecha[str(sabado_pasado)]['detalles']), 1)
+        self.assertEqual(por_fecha[str(sabado_pasado)]['horario'], self.sabado.id)
+        self.assertIn('07:00', por_fecha[str(sabado_pasado)]['horario_nombre'])
+
+    def test_historial_filtrado_por_horario(self):
+        hoy, _ = self._dias()
+        dep = self._crear_deportista('Ana')
+        self.client.post('/api/asistencias/registrar_lote/', {
+            'fecha': str(hoy), 'horario': self.manana.id,
+            'registros': [{'deportista': dep.id, 'presente': True}],
+        }, format='json')
+        response = self.client.get(
+            f'/api/asistencias/por_club_fecha/?club_id={self.club_a.id}&horario={self.sabado.id}'
+        )
+        self.assertEqual(response.data, [])
 
 
 

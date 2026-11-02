@@ -15,7 +15,7 @@ logger = logging.getLogger(__name__)
 
 from .models import (
     Persona, Usuario, Deportista, Representante, Tiempo, ConfigPago, PagoHistorial,
-    Club, Asistencia, Socio, PertenenciaSocioClub, SocioDeportista,
+    Club, Asistencia, Horario, Socio, PertenenciaSocioClub, SocioDeportista,
     Competencia, ParticipacionCompetencia
 )
 from .serializers import (
@@ -26,7 +26,7 @@ from .serializers import (
     ConfigPagoSerializer, PagoDeportistaSerializer, AsistenciaLoteSerializer,
     PagoHistorialSerializer, PagoHistorialCreateSerializer,
     ClubSerializer, ClubCreateSerializer,
-    AsistenciaSerializer, AsistenciaCreateSerializer,
+    AsistenciaSerializer, AsistenciaCreateSerializer, HorarioSerializer,
     SocioSerializer, SocioCreateSerializer,
     PertenenciaSocioClubSerializer,
     SocioDeportistaSerializer, SocioDeportistaCreateSerializer,
@@ -197,8 +197,35 @@ class DeportistaViewSet(viewsets.ModelViewSet):
         club = self.request.query_params.get('club')
         if club:
             queryset = queryset.filter(club_id=club)
-        
+
+        buscar = self.request.query_params.get('buscar')
+        if buscar:
+            from django.db.models import Q
+            queryset = queryset.filter(
+                Q(persona__nombre__icontains=buscar) |
+                Q(persona__apellido__icontains=buscar) |
+                Q(persona__cedula__icontains=buscar)
+            )
+
         return queryset.order_by('persona__apellido', 'persona__nombre')
+
+    @action(detail=False, methods=['get'])
+    def por_horario(self, request):
+        horario_id = request.query_params.get('horario')
+        if not horario_id or not horario_id.isdigit():
+            raise ValidationError({'horario': 'Debe indicar el id de un horario'})
+
+        horario = Horario.objects.filter(pk=horario_id, activo=True).first()
+        if not horario:
+            raise ValidationError({'horario': 'El horario no existe o está desactivado'})
+
+        deportistas = Deportista.objects.filter(
+            horarios=horario, activo=True
+        ).select_related('club', 'persona').order_by('persona__apellido', 'persona__nombre')
+
+        return Response(
+            DeportistaSerializer(deportistas, many=True, context={'request': request}).data
+        )
 
     def perform_destroy(self, instance):
         try:
@@ -794,6 +821,34 @@ class PagoHistorialViewSet(viewsets.ModelViewSet):
         return response
 
 
+class HorarioViewSet(viewsets.ModelViewSet):
+    queryset = Horario.objects.all()
+    serializer_class = HorarioSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_permissions(self):
+        if self.action in ['create', 'update', 'partial_update', 'destroy']:
+            return [IsAdminUser()]
+        return [IsAuthenticated()]
+
+    def get_queryset(self):
+        queryset = Horario.objects.all()
+        activo = self.request.query_params.get('activo')
+        if activo == 'true':
+            queryset = queryset.filter(activo=True)
+        elif activo == 'false':
+            queryset = queryset.filter(activo=False)
+        return queryset
+
+    def perform_destroy(self, instance):
+        try:
+            instance.delete()
+        except ProtectedError:
+            raise ValidationError(
+                'No se puede eliminar: el horario tiene asistencias asociadas. '
+                'Desactívelo para dejar de usarlo y conservar el historial.'
+            )
+
 
 class AsistenciaViewSet(viewsets.ModelViewSet):
     queryset = Asistencia.objects.all()
@@ -810,7 +865,7 @@ class AsistenciaViewSet(viewsets.ModelViewSet):
         return [IsAuthenticated()]
 
     def get_queryset(self):
-        queryset = Asistencia.objects.select_related('deportista', 'registrado_por').all()
+        queryset = Asistencia.objects.select_related('deportista', 'registrado_por', 'horario').all()
 
         fecha = self.request.query_params.get('fecha')
         if fecha:
@@ -820,9 +875,12 @@ class AsistenciaViewSet(viewsets.ModelViewSet):
         if deportista_id:
             queryset = queryset.filter(deportista_id=deportista_id)
 
-        sesion = self.request.query_params.get('sesion')
-        if sesion:
-            queryset = queryset.filter(sesion=sesion)
+        horario_id = self.request.query_params.get('horario')
+        if horario_id:
+            if horario_id.isdigit():
+                queryset = queryset.filter(horario_id=horario_id)
+            elif horario_id != '':
+                raise ValidationError({'horario': 'Debe ser un id numérico de horario'})
 
         fecha_desde = self.request.query_params.get('fecha_desde')
         if fecha_desde:
@@ -843,7 +901,7 @@ class AsistenciaViewSet(viewsets.ModelViewSet):
         serializer.is_valid(raise_exception=True)
 
         fecha = serializer.validated_data['fecha']
-        sesion = serializer.validated_data['sesion']
+        horario = serializer.validated_data['horario']
         registros = serializer.validated_data['registros']
 
         creados = 0
@@ -858,7 +916,7 @@ class AsistenciaViewSet(viewsets.ModelViewSet):
             obj, _ = Asistencia.objects.update_or_create(
                 deportista_id=deportista_id,
                 fecha=fecha,
-                sesion=sesion,
+                horario=horario,
                 defaults={
                     'presente': presente,
                     'observaciones': observaciones,
@@ -867,7 +925,7 @@ class AsistenciaViewSet(viewsets.ModelViewSet):
             )
             creados += 1
 
-        return Response({'success': True, 'registros_creados': creados})
+        return Response({'success': True, 'registros_creados': creados, 'horario': horario.id})
 
     @action(detail=False, methods=['get'])
     def estadisticas(self, request):
@@ -875,10 +933,10 @@ class AsistenciaViewSet(viewsets.ModelViewSet):
         if not deportista_id:
             raise ValidationError({'deportista_id': 'Este parámetro es requerido'})
 
-        sesion = request.query_params.get('sesion')
+        horario_id = request.query_params.get('horario')
         queryset = Asistencia.objects.filter(deportista_id=deportista_id)
-        if sesion:
-            queryset = queryset.filter(sesion=sesion)
+        if horario_id and horario_id.isdigit():
+            queryset = queryset.filter(horario_id=horario_id)
 
         total = queryset.count()
         presentes = queryset.filter(presente=True).count()
@@ -897,7 +955,7 @@ class AsistenciaViewSet(viewsets.ModelViewSet):
         club_ids_param = request.query_params.get('club_id')
         fecha_desde = request.query_params.get('fecha_desde')
         fecha_hasta = request.query_params.get('fecha_hasta')
-        sesion = request.query_params.get('sesion')
+        horario_id = request.query_params.get('horario')
 
         if not club_ids_param:
             raise ValidationError({'club_id': 'Este parámetro es requerido'})
@@ -916,22 +974,25 @@ class AsistenciaViewSet(viewsets.ModelViewSet):
             queryset = queryset.filter(fecha__gte=fecha_desde)
         if fecha_hasta:
             queryset = queryset.filter(fecha__lte=fecha_hasta)
-        if sesion:
-            queryset = queryset.filter(sesion=sesion)
+        if horario_id and horario_id.isdigit():
+            queryset = queryset.filter(horario_id=horario_id)
 
         registros_por_fecha = OrderedDict()
-        for a in queryset.select_related('deportista__persona').order_by('-fecha', 'deportista__persona__apellido'):
+        for a in queryset.select_related('deportista__persona', 'horario').order_by('-fecha', 'horario__hora', 'deportista__persona__apellido'):
             fecha_str = str(a.fecha)
-            if fecha_str not in registros_por_fecha:
-                registros_por_fecha[fecha_str] = {
+            clave = f"{fecha_str}|{a.horario_id}"
+            if clave not in registros_por_fecha:
+                registros_por_fecha[clave] = {
                     'fecha': fecha_str,
+                    'horario': a.horario_id,
+                    'horario_nombre': str(a.horario),
                     'total': 0,
                     'presentes': 0,
                     'ausentes': 0,
                     'porcentaje': 0,
                     'detalles': [],
                 }
-            entry = registros_por_fecha[fecha_str]
+            entry = registros_por_fecha[clave]
             entry['total'] += 1
             if a.presente:
                 entry['presentes'] += 1
@@ -941,7 +1002,8 @@ class AsistenciaViewSet(viewsets.ModelViewSet):
                 'deportista_id': a.deportista_id,
                 'nombre': f"{a.deportista.persona.nombre} {a.deportista.persona.apellido}",
                 'presente': a.presente,
-                'sesion': a.sesion,
+                'horario': a.horario_id,
+                'horario_nombre': str(a.horario),
                 'observaciones': a.observaciones,
                 'fecha_registro': a.fecha_registro.isoformat() if a.fecha_registro else None,
             })

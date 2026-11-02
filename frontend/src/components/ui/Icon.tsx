@@ -11,7 +11,7 @@ export type IconName =
   | 'search' | 'edit' | 'delete' | 'csv' | 'history'
   | 'eye' | 'check' | 'warning' | 'info' | 'money'
   | 'bank' | 'calendar' | 'filter' | 'sort' | 'download' | 'document'
-  | 'play' | 'pause' | 'stop';
+  | 'play' | 'pause' | 'stop' | 'clock';
 
 const icons: Record<IconName, (className?: string) => ReactNode> = {
   dashboard: (cn) => (
@@ -159,6 +159,11 @@ const icons: Record<IconName, (className?: string) => ReactNode> = {
   stop: (cn) => (
     <svg className={cn} fill="currentColor" viewBox="0 0 24 24">
       <rect x="6" y="6" width="12" height="12" rx="1" />
+    </svg>
+  ),
+  clock: (cn) => (
+    <svg className={cn} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+      <circle cx="12" cy="12" r="9" /><path strokeLinecap="round" strokeLinejoin="round" d="M12 7v5l3 3" />
     </svg>
   ),
 };

@@ -1,5 +1,5 @@
 import axios from 'axios';
-import type { LoginResponse, Usuario, Deportista, Representante, Tiempo, ConfigPago, PagoNovato, PagoHistorial, CobranzaResponse, Club, Asistencia, AsistenciaEstadisticas, AsistenciaHistorialDia, AsistenciaResumenSemanal, Socio, Competencia, ParticipacionCompetencia } from '../types';
+import type { LoginResponse, Usuario, Deportista, Representante, Tiempo, ConfigPago, PagoNovato, PagoHistorial, CobranzaResponse, Club, Asistencia, AsistenciaEstadisticas, AsistenciaHistorialDia, AsistenciaResumenSemanal, Horario, Socio, Competencia, ParticipacionCompetencia } from '../types';
 
 const api = axios.create({
   baseURL: '/api',
@@ -44,12 +44,13 @@ export const usuarioService = {
 };
 
 export const deportivoService = {
-  getAll: (params?: { categoria?: string; es_novato?: boolean; activo?: string; club?: string }) => {
+  getAll: (params?: { categoria?: string; es_novato?: boolean; activo?: string; club?: string; buscar?: string }) => {
     const query = new URLSearchParams();
     if (params?.categoria) query.append('categoria', params.categoria);
     if (params?.es_novato !== undefined) query.append('es_novato', String(params.es_novato));
     if (params?.activo) query.append('activo', params.activo);
     if (params?.club) query.append('club', params.club);
+    if (params?.buscar) query.append('buscar', params.buscar);
     return api.get<{ results: Deportista[]; count: number } | Deportista[]>(`/deportistas/?${query.toString()}`);
   },
   getById: (id: number) => api.get<Deportista>(`/deportistas/${id}/`),
@@ -66,6 +67,7 @@ export const deportivoService = {
     representantes?: Representante[];
     club?: number | null;
     socio_id?: number | null;
+    horarios?: number[];
   }) => {
     const formData = new FormData();
     formData.append('nombre', data.nombre);
@@ -82,9 +84,12 @@ export const deportivoService = {
     if (data.representantes) {
       formData.append('representantes', JSON.stringify(data.representantes));
     }
+    if (data.horarios) {
+      data.horarios.forEach((id) => formData.append('horarios', String(id)));
+    }
     return api.post<Deportista>('/deportistas/', formData, { headers: { 'Content-Type': 'multipart/form-data' } });
   },
-  update: (id: number, data: Omit<Partial<Deportista>, 'foto' | 'socio_asociado'> & { representantes?: Representante[]; foto?: File | null; socio_id?: number | null }) => {
+  update: (id: number, data: Omit<Partial<Deportista>, 'foto' | 'socio_asociado'> & { representantes?: Representante[]; foto?: File | null; socio_id?: number | null; horarios?: number[] }) => {
     const formData = new FormData();
     if (data.nombre !== undefined) formData.append('nombre', data.nombre);
     if (data.apellido !== undefined) formData.append('apellido', data.apellido);
@@ -102,8 +107,13 @@ export const deportivoService = {
     if (data.representantes) {
       formData.append('representantes', JSON.stringify(data.representantes));
     }
+    if (data.horarios) {
+      data.horarios.forEach((id) => formData.append('horarios_ids', String(id)));
+    }
     return api.patch<Deportista>(`/deportistas/${id}/`, formData, { headers: { 'Content-Type': 'multipart/form-data' } });
   },
+  porHorario: (horarioId: number) =>
+    api.get<Deportista[]>(`/deportistas/por_horario/?horario=${horarioId}`),
   toggleActivo: (id: number) => api.patch<Deportista>(`/deportistas/${id}/toggle_activo/`),
   setNovato: (id: number, action: 'asignar' | 'quitar' | 'promover') =>
     api.patch<Deportista>(`/deportistas/${id}/novato/`, { action }),
@@ -240,30 +250,44 @@ export const cartaService = {
   },
 };
 
+export const horarioService = {
+  getAll: (params?: { activo?: 'true' | 'false' }) => {
+    const query = new URLSearchParams();
+    if (params?.activo) query.append('activo', params.activo);
+    return api.get<Horario[]>(`/horarios/?${query.toString()}`);
+  },
+  getById: (id: number) => api.get<Horario>(`/horarios/${id}/`),
+  create: (data: Omit<Horario, 'id' | 'dias_semana' | 'nombre'>) =>
+    api.post<Horario>('/horarios/', data),
+  update: (id: number, data: Partial<Omit<Horario, 'id' | 'dias_semana' | 'nombre'>>) =>
+    api.patch<Horario>(`/horarios/${id}/`, data),
+  remove: (id: number) => api.delete(`/horarios/${id}/`),
+};
+
 export const asistenciaService = {
-  getAll: (params?: { fecha?: string; deportista_id?: string; sesion?: string; fecha_desde?: string; fecha_hasta?: string }) => {
+  getAll: (params?: { fecha?: string; deportista_id?: string; horario?: string; fecha_desde?: string; fecha_hasta?: string }) => {
     const query = new URLSearchParams();
     if (params?.fecha) query.append('fecha', params.fecha);
     if (params?.deportista_id) query.append('deportista_id', params.deportista_id);
-    if (params?.sesion) query.append('sesion', params.sesion);
+    if (params?.horario) query.append('horario', params.horario);
     if (params?.fecha_desde) query.append('fecha_desde', params.fecha_desde);
     if (params?.fecha_hasta) query.append('fecha_hasta', params.fecha_hasta);
     return api.get<Asistencia[]>(`/asistencias/?${query.toString()}`);
   },
-  create: (data: { deportista: number; fecha: string; sesion?: string; presente: boolean; observaciones?: string }) =>
+  create: (data: { deportista: number; fecha: string; horario: number; presente: boolean; observaciones?: string }) =>
     api.post<Asistencia>('/asistencias/', data),
-  registrarLote: (fecha: string, sesion: string, registros: { deportista: number; presente: boolean; observaciones?: string }[]) =>
-    api.post<{ success: boolean; registros_creados: number }>('/asistencias/registrar_lote/', { fecha, sesion, registros }),
-  getEstadisticas: (deportistaId: number, sesion?: string) => {
+  registrarLote: (fecha: string, horarioId: number, registros: { deportista: number; presente: boolean; observaciones?: string }[]) =>
+    api.post<{ success: boolean; registros_creados: number; horario: number }>('/asistencias/registrar_lote/', { fecha, horario: horarioId, registros }),
+  getEstadisticas: (deportistaId: number, horarioId?: number) => {
     const params = new URLSearchParams({ deportista_id: String(deportistaId) });
-    if (sesion) params.append('sesion', sesion);
+    if (horarioId) params.append('horario', String(horarioId));
     return api.get<AsistenciaEstadisticas>(`/asistencias/estadisticas/?${params.toString()}`);
   },
-  getPorClubFecha: (clubIds: number[], fechaDesde?: string, fechaHasta?: string, sesion?: string) => {
+  getPorClubFecha: (clubIds: number[], fechaDesde?: string, fechaHasta?: string, horarioId?: number) => {
     const params = new URLSearchParams({ club_id: clubIds.join(',') });
     if (fechaDesde) params.append('fecha_desde', fechaDesde);
     if (fechaHasta) params.append('fecha_hasta', fechaHasta);
-    if (sesion) params.append('sesion', sesion);
+    if (horarioId) params.append('horario', String(horarioId));
     return api.get<AsistenciaHistorialDia[]>(`/asistencias/por_club_fecha/?${params.toString()}`);
   },
   getResumenSemanal: () =>
