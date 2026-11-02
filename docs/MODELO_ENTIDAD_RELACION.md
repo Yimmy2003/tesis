@@ -1,7 +1,8 @@
 # Modelo de Entidad Relación — AquaTrack
 
 > Generado desde el código fuente actual (`api/models.py`).
-> Última verificación: 2026-07-14.
+> Cubre los **15 modelos** y las **25 migraciones** actuales del proyecto.
+> Última verificación: 2026-09-17.
 
 ---
 
@@ -38,16 +39,16 @@ erDiagram
         varchar telefono "max 30, blank"
         email email "blank"
         boolean activo "default True"
+        boolean es_liga_cantonal "default False"
         datetime fecha_creacion "auto_now_add"
     }
 
     DEPORTISTA {
         int id PK
         int persona_id FK "OneToOne → Persona, PROTECT"
-        int club_id FK "nullable, SET_NULL → Club"
         datetime fecha_inicio_entrenamiento "auto_now_add"
         datetime fecha_entrada_novato "nullable"
-        boolean es_novato "default False"
+        boolean es_novato "default True"
         boolean estado_pago "default False"
         datetime ultimo_pago_fecha "nullable"
         decimal ultimo_pago_monto "nullable"
@@ -55,6 +56,7 @@ erDiagram
         varchar tipo_sangre "max 5, choices, blank"
         image foto "nullable"
         text observaciones_medicas "blank"
+        int club_id FK "nullable, SET_NULL → Club"
     }
 
     REPRESENTANTE {
@@ -80,7 +82,7 @@ erDiagram
     }
 
     CONFIG_PAGO {
-        int id PK
+        int id PK "singleton: id=1 (CheckConstraint)"
         decimal monto_mensual "default 0"
     }
 
@@ -97,11 +99,14 @@ erDiagram
         int deportista_id FK "CASCADE → Deportista"
         decimal monto
         datetime fecha_pago "auto_now_add"
+        date mes_correspondiente "día 1 del mes que cubre"
         varchar metodo_pago "efectivo | transferencia"
         int usuario_id FK "nullable, SET_NULL → Usuario"
         text notas "blank"
         varchar numero_comprobante "max 100, blank"
         image comprobante_imagen "nullable"
+        boolean anulado "default False"
+        text motivo_anulacion "blank"
     }
 
     ASISTENCIA {
@@ -178,7 +183,7 @@ erDiagram
 
     PERSONA ||--o| DEPORTISTA : "OneToOne, PROTECT"
     PERSONA ||--o| SOCIO : "OneToOne, PROTECT"
-    CLUB ||--o{ DEPORTISTA : "OneToOne, SET_NULL (club)"
+    CLUB ||--o{ DEPORTISTA : "1:N, SET_NULL (club)"
     CLUB ||--o{ PERTENENCIA_SOCIO_CLUB : "CASCADE"
     DEPORTISTA ||--o{ REPRESENTANTE : "CASCADE"
     DEPORTISTA ||--o{ TIEMPO : "CASCADE"
@@ -245,6 +250,7 @@ Extiende `AbstractUser`. Agrega rol y fecha de ingreso.
 | `telefono` | CharField(30) | no | `blank=True`, `default=''` |
 | `email` | EmailField | no | `blank=True`, `default=''` |
 | `activo` | BooleanField | sí | `default=True` |
+| `es_liga_cantonal` | BooleanField | no | `default=False`. Marca el club como Liga Cantonal (club especial). |
 | `fecha_creacion` | DateTimeField | sí | `auto_now_add=True` |
 
 **Meta:** `ordering = ['nombre']`
@@ -257,10 +263,9 @@ Registro deportivo vinculado a una Persona. Un Deportista puede pertenecer a un 
 |-------|------|-------------|-------------|
 | `id` | AutoField | sí | PK |
 | `persona_id` | OneToOneField → Persona | sí | `on_delete=PROTECT`. `related_name='deportista'` |
-| `club_id` | ForeignKey → Club | no | `on_delete=SET_NULL`, `null=True`, `blank=True`. `related_name='deportistas'` |
 | `fecha_inicio_entrenamiento` | DateTimeField | sí | `auto_now_add=True` |
 | `fecha_entrada_novato` | DateTimeField | no | `null=True`, `blank=True` |
-| `es_novato` | BooleanField | sí | `default=False` |
+| `es_novato` | BooleanField | sí | `default=True`. Todo deportista nuevo se crea como novato |
 | `estado_pago` | BooleanField | sí | `default=False` |
 | `ultimo_pago_fecha` | DateTimeField | no | `null=True`, `blank=True` |
 | `ultimo_pago_monto` | DecimalField(10,2) | no | `null=True`, `blank=True` |
@@ -268,8 +273,9 @@ Registro deportivo vinculado a una Persona. Un Deportista puede pertenecer a un 
 | `tipo_sangre` | CharField(5) | no | `choices: A+\|A-\|B+\|B-\|AB+\|AB-\|O+\|O-`. `blank=True`, `default=''` |
 | `foto` | ImageField | no | `upload_to='deportistas/fotos/'`, `blank=True`, `null=True` |
 | `observaciones_medicas` | TextField | no | `blank=True`, `default=''` |
+| `club_id` | ForeignKey → Club | no | `on_delete=SET_NULL`, `null=True`, `blank=True`. `related_name='deportistas'` |
 
-**Propiedades calculadas:** `get_edad()`, `get_categoria()` (retorna: `'menor'`, `'6'`–`'12'`, `'13-14'`, `'15-17'`, `'18-24'`, `'25+'`)
+**Propiedades y métodos:** `get_edad()`, `get_categoria()` (retorna: `'menor'`, `'6'`–`'12'`, `'13-14'`, `'15-17'`, `'18-24'`, `'25+'`), `pago_al_dia()`, `meses_pagados()`, `meses_adeudados()`, `meses_adeudados_count()` (ver § 3.6).
 
 ### Representante
 
@@ -307,7 +313,7 @@ Registro de tiempos de nado de un Deportista.
 
 ### ConfigPago
 
-Configuración de montos de pago (singleton en la práctica).
+Configuración del monto mensual de pago de los novatos. **Singleton forzado** en la BD mediante `CheckConstraint configpago_singleton` (`id=1`).
 
 | Campo | Tipo | Obligatorio | Descripción |
 |-------|------|-------------|-------------|
@@ -338,11 +344,14 @@ Registro de pagos realizados por un Deportista.
 | `deportista_id` | ForeignKey → Deportista | sí | `on_delete=CASCADE`. `related_name='pagos'` |
 | `monto` | DecimalField(10,2) | sí | Monto pagado |
 | `fecha_pago` | DateTimeField | sí | `auto_now_add=True` |
+| `mes_correspondiente` | DateField | sí | Mes que cubre el pago (día siempre 1). Obligatorio (`NOT NULL` en BD). |
 | `metodo_pago` | CharField(20) | sí | `choices: efectivo \| transferencia`. Default: `efectivo` |
 | `usuario_id` | ForeignKey → Usuario | no | `on_delete=SET_NULL`, `null=True`. Quien registró |
 | `notas` | TextField | no | `blank=True` |
 | `numero_comprobante` | CharField(100) | no | `blank=True` |
 | `comprobante_imagen` | ImageField | no | `upload_to='comprobantes/'`, `blank=True`, `null=True` |
+| `anulado` | BooleanField | sí | `default=False`. Marca el pago anulado (con reversa contable en `estado_pago` del Deportista) |
+| `motivo_anulacion` | TextField | no | `blank=True`, `default=''`. Razón de la anulación |
 
 **Meta:** `ordering = ['-fecha_pago']`
 
@@ -512,13 +521,39 @@ Si la cédula no existe en el sistema, se crea una Persona nueva junto con el De
 
 Excepción: cuando la Persona es Socio (pero no Deportista) y es mayor de edad, SÍ se ofrece la vinculación, porque es un caso válido de doble rol.
 
+### 3.6 Regla de pago novato/nadador y `es_novato` por defecto
+
+**Decisión:** Todo Deportista nuevo se crea con `es_novato = True` (el modelo tiene `default=True`). Solo los novatos pagan una mensualidad; los nadadores no pagan.
+
+**Reglas implementadas en el modelo** (`Deportista`):
+- `pago_al_dia()`: un novato está al día si su último pago se registró dentro de los últimos 30 días; un nadador está **siempre** al día.
+- `meses_pagados()`: devuelve el conjunto de meses (día 1) con pagos válidos (no anulados).
+- `meses_adeudados()`: solo aplica a novatos. Calcula la serie de meses desde `fecha_entrada_novato` (o `fecha_inicio_entrenamiento`) hasta hoy, y devuelve los que no tienen pago válido. Los nadadores devuelven lista vacía.
+- `meses_adeudados_count()`: longitud de la lista anterior.
+
+**Razón:** La mensualidad se cobra a quien está en período de iniciación (novato). Al ser promovido a nadador, `es_novato` pasa a `False` y `fecha_entrada_novato` se limpia; el historial de pagos se conserva como registro, pero deja de exigirse el pago.
+
+### 3.7 `mes_correspondiente` y anulación de pagos
+
+**Decisión:** Cada `PagoHistorial` indica el **mes que cubre** (`mes_correspondiente`, día siempre 1) y puede marcarse a través de una reversa lógica (`anulado`) con `motivo_anulacion`.
+
+**Razón de `mes_correspondiente`:** Un pago registrado hoy puede corresponder a un mes anterior (pago atrasado) o al mes en curso. Sin este campo, `meses_adeudados()` no podría saber qué meses están realmente cubiertos. En la BD el campo es **NOT NULL**: la migración 0024 hizo un `backfill` (derivó el mes de `fecha_pago`) y la 0025 lo dejó obligatorio. El serializer también lo exige.
+
+**Razón de `anulado`:** En lugar de eliminar físicamente un pago (perdería el historial contable y permitiría re-registrar el mismo mes), se anula lógicamente. Anular el pago más reciente recalcula `estado_pago`, `ultimo_pago_fecha` y `ultimo_pago_monto` del Deportista con el pago válido anterior. Un mes anulado puede volver a pagarse.
+
+### 3.8 Liga Cantonal como club especial
+
+**Decisión:** `Club.es_liga_cantonal` (`BooleanField`, `default=False`) identifica al club que representa a la **Liga Cantonal** — una entidad distinta de los clubes privados.
+
+**Razón:** Los Deportistas menores vinculados a la Liga Cantonal no requieren tener un Socio que responda por ellos (a diferencia de los clubes reales, donde un menor sin socio queda desactivado). El módulo de Liga Cantonal gestiona a los deportistas directamente bajo este club, y el flag permite distinguir ambos comportamientos. El comando `seed_clubes` crea "Liga Cantonal" con el flag en `True`.
+
 ---
 
 ## 4. Limitaciones de diseño conocidas
 
 ### 4.1 Una sola PertenenciaSocioClub activa por socio por club
 
-`PertenenciaSocioClub` tiene `unique_together = ('socio', 'club')`. Esto significa que un Socio solo puede tener **una** pertenencia (historial) por club. Si un Socio se retira y vuelve al mismo club, se debe reactivar la pertenencia existente creando una nueva entr靠靠, o bien actualizar el registro existente (cambiar `fecha_fin` y `estado`). No se pueden tener dos registros paralelos para el mismo par (socio, club).
+`PertenenciaSocioClub` tiene `unique_together = ('socio', 'club')`. Esto significa que un Socio solo puede tener **una** pertenencia (historial) por club. Si un Socio se retira y vuelve al mismo club, se debe reactivar la pertenencia existente (dejar `fecha_fin` en `None` y `estado` en `ACTIVO`), en lugar de crear una nueva. No se pueden tener dos registros paralelos para el mismo par (socio, club).
 
 **Impacto al vincular Deportistas:** El endpoint `vincular-deportista` busca la primera `PertenenciaSocioClub` con `estado='ACTIVO'` y la usa automáticamente. Si un Socio tiene pertenencias inactivas y una activa, se usa la activa sin importar cuál sea.
 
@@ -541,6 +576,10 @@ El modelo `Deportista` no valida la edad mínima del deportista. El campo `get_c
 ### 4.6 Los seed datos de prueba usan cédulas ficticias
 
 El comando `seed_datos_prueba` genera Personas con el prefijo `[PRUEBA]` y cédulas en el rango 1000000001–1000000017. Estas colisionan con cédulas reales si el rango se solapa. El comando `--clean` elimina todos los registros con `[PRUEBA]` para mitigar esto.
+
+### 4.7 Naming incoherente de los FKs heredados
+
+En el código, los campos `Tiempo.Deportista` y `PagoHistorial.Deportista` están declarados con la inicial mayúscula (herencia histórica). A nivel de base de datos las columnas se llaman `Deportista_id`. El resto de los modelos usa convención minúscula (`persona_id`, `club_id`, `usuario_id`...). Es una inconsistencia de estilo, no funcional: las consultas ORM funcionan con el nombre del atributo y las columnas `Deportista_id` son las reales.
 
 ---
 

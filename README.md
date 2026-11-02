@@ -48,7 +48,7 @@ Sistema web para la gestión de deportistas de alto rendimiento en la disciplina
 │   │   ├── wsgi.py
 │   │   └── asgi.py
 │   └── api/                     # App principal
-│       ├── models.py            # 14 modelos
+│       ├── models.py            # 15 modelos
 │       ├── views.py             # ViewSets DRF + acciones personalizadas
 │       ├── serializers.py       # Serializadores con validación
 │       ├── urls.py              # Rutas API (router + auth endpoints)
@@ -60,7 +60,7 @@ Sistema web para la gestión de deportistas de alto rendimiento en la disciplina
 │       │   └── commands/
 │       │       ├── create_admin.py
 │       │       └── seed_clubes.py
-│       └── migrations/          # 14 migraciones
+│       └── migrations/          # 25 migraciones
 │
 └── frontend/                    # React SPA (Vite)
     ├── package.json
@@ -92,183 +92,218 @@ Sistema web para la gestión de deportistas de alto rendimiento en la disciplina
 
 ---
 
-## Modelos de Base de Datos (14 modelos)
+## Modelos de Base de Datos (15 modelos)
+
+> Estado real de `api/models.py` (25 migraciones). Ve `docs/MODELO_ENTIDAD_RELACION.md` para el diagrama ER completo.
+
+### Persona
+Datos personales centralizados. Una misma Persona puede ser Deportista, Socio, o ambos a la vez.
+
+| Campo | Tipo | Descripción |
+|-------|------|-------------|
+| id | Integer | Primary Key |
+| cedula | String(30) | Única, nullable. Clave de detección de duplicados |
+| nombre | String(100) | |
+| apellido | String(100) | |
+| fecha_nacimiento | Date | Usada para calcular edad y categoría |
+| email | Email | Opcional |
+| telefono | String(30) | Opcional |
+| direccion | Text | Opcional |
+| fecha_creacion | DateTime | Autoasignado |
 
 ### Usuario (extends AbstractUser)
 | Campo | Tipo | Descripción |
 |-------|------|-------------|
 | id | Integer | Primary Key |
-| email | String | Correo único (username) |
+| username | String(150) | Único |
+| email | Email | |
 | password | String | Hash |
 | first_name | String | Nombre |
 | last_name | String | Apellido |
-| rol | Enum | admin / profesor |
+| rol | Enum | admin / profesor (default profesor) |
 | fecha_ingreso | Date | Nullable, fecha de ingreso |
 
 ### Club
 | Campo | Tipo | Descripción |
 |-------|------|-------------|
 | id | Integer | Primary Key |
-| nombre | String | Único, máx 150 caracteres |
-| logo | ImageField | Logo del club (opcional) |
-| descripcion | Text | Descripción |
-| direccion | String | Dirección |
-| telefono | String | Teléfono |
-| email | Email | Email de contacto |
-| activo | Boolean | Estado (default True) |
+| nombre | String(150) | Único |
+| logo | ImageField | Opcional |
+| descripcion | Text | Opcional |
+| direccion | String(255) | Opcional |
+| telefono | String(30) | Opcional |
+| email | Email | Opcional |
+| activo | Boolean | default True |
+| es_liga_cantonal | Boolean | default False. Liga Cantonal = club especial |
+| fecha_creacion | DateTime | Autoasignado |
 
 ### Deportista
+Vinculado a una Persona (OneToOne, PROTECT). Pertenece a un Club (opcional).
+
 | Campo | Tipo | Descripción |
 |-------|------|-------------|
 | id | Integer | Primary Key |
-| nombre | String | |
-| apellido | String | |
-| fecha_nacimiento | Date | Para calcular categoría automáticamente |
-| fecha_inicio_entrenamiento | DateTime | Autoasignado al crear |
-| fecha_entrada_novato | DateTime | Nullable, se asigna al marcar novato |
-| es_novato | Boolean | Estado novato |
+| persona | OneToOne → Persona | PROTECT, related_name='deportista' |
+| fecha_inicio_entrenamiento | DateTime | Autoasignado |
+| fecha_entrada_novato | DateTime | Nullable, se asigna al nacer novato |
+| es_novato | Boolean | default True. Todo deportista nuevo es novato |
 | estado_pago | Boolean | Pagado / Moroso |
 | ultimo_pago_fecha | DateTime | Nullable |
 | ultimo_pago_monto | Decimal | Nullable |
-| activo | Boolean | Estado activo/inactivo |
-| direccion | String | Dirección |
+| activo | Boolean | default True |
 | tipo_sangre | Enum | A+, A-, B+, B-, AB+, AB-, O+, O- |
-| email_contacto | Email | Email de contacto |
-| telefono | String | Teléfono |
-| foto | ImageField | Foto del deportista (opcional) |
-| observaciones_medicas | Text | Notas médicas |
-| club | FK | Relación a Club (nullable) |
+| foto | ImageField | Opcional |
+| observaciones_medicas | Text | Opcional |
+| club | FK → Club | Nullable, SET_NULL |
+
+> Métodos: `get_edad()`, `get_categoria()` (categorías por edad) y regla de pago novato/nadador: `pago_al_dia()`, `meses_pagados()`, `meses_adeudados()`, `meses_adeudados_count()`.
 
 ### Representante
 | Campo | Tipo | Descripción |
 |-------|------|-------------|
 | id | Integer | Primary Key |
-| deportista | FK | Relación a Deportista |
+| deportista | FK → Deportista | CASCADE |
 | tipo | Enum | legal / emergencia |
-| nombre | String | |
-| apellido | String | |
-| telefono | String | |
-| email | Email | |
-| relacion | String | Parentesco |
-| es_principal | Boolean | |
+| nombre | String(100) | |
+| apellido | String(100) | |
+| telefono | String(30) | |
+| email | Email | Opcional |
+| relacion | String(100) | Parentesco |
+| es_principal | Boolean | default True |
 
 ### Tiempo
 | Campo | Tipo | Descripción |
 |-------|------|-------------|
 | id | Integer | Primary Key |
-| Deportista | FK | Relación a Deportista |
+| Deportista | FK → Deportista | CASCADE |
 | estilo | Enum | libre / espalda / mariposa / pecho |
-| distancia | Integer | Distancia en metros (nullable) |
-| tiempo_segundos | Float | Tiempo en segundos |
+| distancia | Integer | Metros, nullable |
+| tiempo_segundos | Float | |
 | fecha_registro | DateTime | Autoasignado |
-| usuario | FK | Quién registró el tiempo |
+| usuario | FK → Usuario | SET_NULL, quien registró |
 
 ### ConfigPago
 | Campo | Tipo | Descripción |
 |-------|------|-------------|
-| id | Integer | Primary Key (singleton, id=1) |
+| id | Integer | Primary Key (singleton forzado por CheckConstraint id=1) |
 | monto_mensual | Decimal | Monto mensual para novatos |
 
 ### Categoria
 | Campo | Tipo | Descripción |
 |-------|------|-------------|
 | id | Integer | Primary Key |
-| nombre | String | Único (ej: "13-14") |
+| nombre | String(20) | Único (ej: "13-14") |
 | edad_min | Integer | Edad mínima |
-| edad_max | Integer | Nullable (edad máxima, null = sin límite) |
-| descripcion | String | Descripción opcional |
+| edad_max | Integer | Nullable, null = sin límite |
+| descripcion | String(100) | Opcional |
 
 ### PagoHistorial
 | Campo | Tipo | Descripción |
 |-------|------|-------------|
 | id | Integer | Primary Key |
-| Deportista | FK | Relación a Deportista |
+| Deportista | FK → Deportista | CASCADE |
 | monto | Decimal | Monto pagado |
 | fecha_pago | DateTime | Autoasignado |
-| metodo_pago | Enum | efectivo / transferencia |
-| usuario | FK | Quién registró el pago |
-| notas | Text | Notas opcionales |
-| numero_comprobante | String | Número de comprobante |
-| comprobante_imagen | ImageField | Imagen del comprobante |
+| mes_correspondiente | Date | Mes que cubre el pago (día 1). Obligatorio (NOT NULL) |
+| metodo_pago | Enum | efectivo / transferencia (default efectivo) |
+| usuario | FK → Usuario | SET_NULL, quien registró |
+| notas | Text | Opcional |
+| numero_comprobante | String(100) | Opcional |
+| comprobante_imagen | ImageField | Opcional |
+| anulado | Boolean | default False. Pago con reversa contable |
+| motivo_anulacion | Text | Razón de anulación |
 
 ### Asistencia
 | Campo | Tipo | Descripción |
 |-------|------|-------------|
 | id | Integer | Primary Key |
-| deportista | FK | Relación a Deportista |
+| deportista | FK → Deportista | CASCADE |
 | fecha | Date | Fecha de asistencia |
-| sesion | Enum | manana / tarde / unic |
+| sesion | Enum | manana / tarde / unic (default unic) |
 | presente | Boolean | Asistió o no |
-| observaciones | Text | Notas |
-| registrado_por | FK | Quién registró |
+| observaciones | Text | Opcional |
+| registrado_por | FK → Usuario | SET_NULL |
 | fecha_registro | DateTime | Autoasignado |
 
+> Único por (deportista, fecha, sesion): una sola sesión por deportista al día.
+
 ### Socio
+Datos personales a través de Persona (OneToOne, PROTECT).
+
 | Campo | Tipo | Descripción |
 |-------|------|-------------|
 | id | Integer | Primary Key |
-| nombre | String | |
-| apellido | String | |
-| fecha_nacimiento | Date | Debe ser mayor de 18 |
-| numero_documento | String | Único |
-| email | Email | |
-| telefono | String | |
-| direccion | Text | |
+| persona | OneToOne → Persona | PROTECT, related_name='socio' |
 | estado | Enum | ACTIVO / INACTIVO / SUSPENDIDO / RETIRADO |
-| motivo_retiro | Text | Razón de retiro |
+| motivo_retiro | Text | Opcional |
+| fecha_registro | DateTime | Autoasignado |
+| registrado_por | FK → Usuario | SET_NULL |
+
+> Propiedades: `edad` (calculada), `es_mayor_de_edad`.
 
 ### PertenenciaSocioClub
 | Campo | Tipo | Descripción |
 |-------|------|-------------|
 | id | Integer | Primary Key |
-| socio | FK | Relación a Socio |
-| club | FK | Relación a Club |
+| socio | FK → Socio | CASCADE |
+| club | FK → Club | CASCADE |
 | estado | Enum | ACTIVO / INACTIVO / SUSPENDIDO / RETIRADO |
 | fecha_inicio | Date | Autoasignado |
-| fecha_fin | Date | Nullable |
+| fecha_fin | Date | Nullable (null = pertenencia activa) |
+
+> Único por (socio, club): una sola pertenencia por club.
 
 ### SocioDeportista
 | Campo | Tipo | Descripción |
 |-------|------|-------------|
 | id | Integer | Primary Key |
-| socio | FK | Relación a PertenenciaSocioClub |
-| deportista | FK | Relación a Deportista |
+| socio | FK → PertenenciaSocioClub | CASCADE. Nota: apunta a la pertenencia, no al Socio |
+| deportista | FK → Deportista | CASCADE |
 | tipo_responsabilidad | Enum | PROPIO / PADRE / MADRE / ABUELO / TUTOR / OTRO |
 | es_responsable_principal | Boolean | |
 | fecha_asociacion | Date | Autoasignado |
 | activo | Boolean | |
 
+> Único por (socio, deportista).
+
 ### Competencia
 | Campo | Tipo | Descripción |
 |-------|------|-------------|
 | id | Integer | Primary Key |
-| nombre | String | |
-| descripcion | Text | |
+| nombre | String(200) | |
+| descripcion | Text | Opcional |
 | tipo | Enum | LOCAL / REGIONAL / NACIONAL / INTERNACIONAL |
 | fecha_inicio | Date | |
 | fecha_fin | Date | |
 | fecha_limite_inscripcion | Date | Nullable |
-| lugar | String | |
-| piscina | String | Ej: 25m, 50m |
+| lugar | String(200) | Opcional |
+| piscina | String(100) | Ej: 25m, 50m |
 | estado | Enum | PROXIMA / EN_CURSO / FINALIZADA / CANCELADA |
-| club_organizador | FK | Nullable |
-| creado_por | FK | Nullable |
+| club_organizador | FK → Club | Nullable, SET_NULL |
+| creado_por | FK → Usuario | Nullable, SET_NULL |
+| fecha_creacion | DateTime | Autoasignado |
 
 ### ParticipacionCompetencia
 | Campo | Tipo | Descripción |
 |-------|------|-------------|
 | id | Integer | Primary Key |
-| competencia | FK | Relación a Competencia |
-| deportista | FK | Relación a Deportista |
-| prueba | String | Ej: 100m libre |
+| competencia | FK → Competencia | CASCADE |
+| deportista | FK → Deportista | CASCADE |
+| prueba | String(100) | Ej: 100m libre |
 | estilo | Enum | libre / espalda / mariposa / pecho / combinado |
-| distancia | Integer | En metros |
+| distancia | Integer | Metros |
 | tiempo_segundos | Float | Nullable |
 | posicion | Integer | Nullable |
 | eliminatoria | Enum | preliminar / semifinal / final |
 | completado | Boolean | |
 | descalificado | Boolean | |
-| motivo_descalificacion | Text | |
+| motivo_descalificacion | Text | Opcional |
+| registrado_por | FK → Usuario | Nullable, SET_NULL |
+| fecha_registro | DateTime | Autoasignado |
+
+> Único por (competencia, deportista, prueba, eliminatoria).
+
+> Nota técnica: los FKs de `Tiempo` y `PagoHistorial` se declaran como `Deportista` (mayúscula) en el código; a nivel de base de datos la columna es `Deportista_id`.
 
 ---
 
@@ -453,7 +488,9 @@ PATCH  /api/participaciones/{id}/registrar_resultado/  - Registrar resultado
 | /deportistas/:id/editar | Editar Deportista | Admin / Profesor |
 | /tiempos | Registrar tiempos con cronómetro | Admin / Profesor |
 | /pagos | Gestión de pagos de novatos | Admin |
-| /config | Configurar monto mensual | Admin |
+| /config | Configuración del Sistema (pestañas **Pagos** y **Horarios**) | Admin |
+| /config?tab=horarios | Misma pantalla, pestaña Horarios | Admin |
+| /horarios | URL antigua: redirige a `/config?tab=horarios` | Admin |
 | /usuarios | Lista de usuarios del sistema | Admin / Profesor |
 | /agregar-profesor | Crear nuevo profesor | Admin |
 | /clubes | Lista de clubes | Admin |
