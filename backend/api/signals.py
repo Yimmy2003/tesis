@@ -1,5 +1,6 @@
 from django.db.models.signals import post_save, post_delete
 from django.dispatch import receiver
+from django.utils import timezone
 from .models import Socio, SocioDeportista, PertenenciaSocioClub
 
 
@@ -23,8 +24,7 @@ def on_socio_deportista_changed(sender, instance, **kwargs):
     if club is not None and getattr(club, 'es_liga_cantonal', False):
         return
     if deportista.persona and deportista.persona.fecha_nacimiento:
-        from datetime import date
-        hoy = date.today()
+        hoy = timezone.localdate()
         fn = deportista.persona.fecha_nacimiento
         edad = hoy.year - fn.year - (
             (hoy.month, hoy.day) < (fn.month, fn.day)

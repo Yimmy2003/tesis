@@ -126,7 +126,7 @@ class ClubViewSet(viewsets.ModelViewSet):
 def _categoria_fecha_range(categoria, today=None):
     """Devuelve (fecha_min, fecha_max) de fecha_nacimiento para una categoría."""
     if today is None:
-        today = date.today()
+        today = timezone.localdate()
     if categoria == 'menor':
         return (today - timedelta(days=365 * 6) + timedelta(days=1), today)
     if categoria in ('6', '7', '8', '9', '10', '11', '12'):
@@ -334,7 +334,7 @@ class DeportistaViewSet(viewsets.ModelViewSet):
         if action_type == 'asignar':
             Deportista.objects.filter(pk=pk).update(
                 es_novato=True,
-                fecha_entrada_novato=timezone.now()
+                fecha_entrada_novato=timezone.localtime()
             )
             logger.info('Deportista %s: novato asignado por %s', deportista, request.user)
         elif action_type in ('quitar', 'promover'):
@@ -375,8 +375,7 @@ class DeportistaViewSet(viewsets.ModelViewSet):
             es_mayor = False
             edad = None
             if persona.fecha_nacimiento:
-                from datetime import date
-                today = date.today()
+                today = timezone.localdate()
                 fn = persona.fecha_nacimiento
                 edad = today.year - fn.year - ((today.month, today.day) < (fn.month, fn.day))
                 es_mayor = edad >= 18
@@ -541,7 +540,7 @@ class DeportistaViewSet(viewsets.ModelViewSet):
 
     def get_tiempo_en_novato(self, obj):
         if obj.fecha_entrada_novato:
-            delta = timezone.now() - obj.fecha_entrada_novato
+            delta = timezone.localtime() - obj.fecha_entrada_novato
             dias = delta.days
             meses = dias // 30
             return f"{meses} meses ({dias} días)"
@@ -1016,10 +1015,9 @@ class AsistenciaViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=['get'])
     def resumen_semanal(self, request):
-        from datetime import date, timedelta
         from django.db.models import Count, Q
 
-        today = date.today()
+        today = timezone.localdate()
         inicio_semana = today - timedelta(days=today.weekday())
         fin_semana = inicio_semana + timedelta(days=6)
 

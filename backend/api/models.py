@@ -82,8 +82,7 @@ class Deportista(models.Model):
     horarios = models.ManyToManyField('Horario', blank=True, related_name='deportistas')
 
     def get_edad(self):
-        from datetime import date
-        today = date.today()
+        today = timezone.localdate()
         fn = self.persona.fecha_nacimiento
         return today.year - fn.year - ((today.month, today.day) < (fn.month, fn.day))
 
@@ -336,7 +335,7 @@ class Socio(models.Model):
 
     @property
     def edad(self):
-        today = date.today()
+        today = timezone.localdate()
         fn = self.persona.fecha_nacimiento
         return today.year - fn.year - (
             (today.month, today.day) < (fn.month, fn.day)

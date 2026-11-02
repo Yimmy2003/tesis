@@ -30,7 +30,7 @@ class DeportistaModelTest(TestCase):
         self.assertEqual(self.deportista.get_categoria(), '15-17')
 
     def test_categoria_menor_6(self):
-        self.persona.fecha_nacimiento = date.today() - timedelta(days=365 * 4)
+        self.persona.fecha_nacimiento = timezone.localdate() - timedelta(days=365 * 4)
         self.persona.save()
         self.assertEqual(self.deportista.get_categoria(), 'menor')
 
@@ -63,7 +63,7 @@ class SerializerValidationTest(TestCase):
         data = {
             'nombre': 'Test',
             'apellido': 'User',
-            'fecha_nacimiento': date.today() + timedelta(days=30)
+            'fecha_nacimiento': timezone.localdate() + timedelta(days=30)
         }
         serializer = DeportistaCreateSerializer(data=data)
         self.assertFalse(serializer.is_valid())
@@ -270,7 +270,7 @@ class MesCorrespondienteTest(APITestCase):
         )
 
     def test_mes_correspondiente_guardado_en_historial(self):
-        mes_pasado = str((timezone.now() - timedelta(days=35)).date().replace(day=1))
+        mes_pasado = str((timezone.localdate() - timedelta(days=35)).replace(day=1))
         self.client.post(
             f'/api/deportistas/{self.novato.id}/pagar/',
             {'monto': 50, 'mes_correspondiente': mes_pasado}, format='json'
@@ -279,7 +279,7 @@ class MesCorrespondienteTest(APITestCase):
         self.assertEqual(str(pago.mes_correspondiente), mes_pasado)
 
     def test_rechaza_duplicado_mismo_mes(self):
-        mes_pasado = str((timezone.now() - timedelta(days=35)).date().replace(day=1))
+        mes_pasado = str((timezone.localdate() - timedelta(days=35)).replace(day=1))
         self.client.post(
             f'/api/deportistas/{self.novato.id}/pagar/',
             {'monto': 50, 'mes_correspondiente': mes_pasado}, format='json'
@@ -292,7 +292,7 @@ class MesCorrespondienteTest(APITestCase):
 
     def test_permite_reintento_mismo_mes_tras_anulacion(self):
         """El escenario clave: anular un pago de marzo y volver a pagar marzo."""
-        mes_pasado = str((timezone.now() - timedelta(days=35)).date().replace(day=1))
+        mes_pasado = str((timezone.localdate() - timedelta(days=35)).replace(day=1))
         # 1. Registrar pago para el mes
         self.client.post(
             f'/api/deportistas/{self.novato.id}/pagar/',
@@ -336,7 +336,7 @@ class MesCorrespondienteTest(APITestCase):
         self.assertFalse(resp.data['es_novato'])
 
     def test_meses_adeudados_con_pago_parcial(self):
-        mes_pasado = str((timezone.now() - timedelta(days=35)).date().replace(day=1))
+        mes_pasado = str((timezone.localdate() - timedelta(days=35)).replace(day=1))
         self.client.post(
             f'/api/deportistas/{self.novato.id}/pagar/',
             {'monto': 50, 'mes_correspondiente': mes_pasado}, format='json'
@@ -346,7 +346,7 @@ class MesCorrespondienteTest(APITestCase):
         self.assertNotIn(mes_pasado, resp.data['meses_adeudados'])
 
     def test_promocion_con_deuda_pendiente_fija_historico(self):
-        mes_pasado = str((timezone.now() - timedelta(days=35)).date().replace(day=1))
+        mes_pasado = str((timezone.localdate() - timedelta(days=35)).replace(day=1))
         # Pago solo para un mes
         self.client.post(
             f'/api/deportistas/{self.novato.id}/pagar/',
@@ -377,7 +377,7 @@ class MesCorrespondienteTest(APITestCase):
     def test_pago_a_nadador_rechaza(self):
         self.novato.es_novato = False
         self.novato.save()
-        mes_pasado = str((timezone.now() - timedelta(days=35)).date().replace(day=1))
+        mes_pasado = str((timezone.localdate() - timedelta(days=35)).replace(day=1))
         resp = self.client.post(
             f'/api/deportistas/{self.novato.id}/pagar/',
             {'monto': 50, 'mes_correspondiente': mes_pasado}, format='json'
@@ -407,7 +407,7 @@ class TransicionNovatoNadadorTest(APITestCase):
 
     def test_escenario_completo_transicion(self):
         # Novato started 3 months ago so past months are valid
-        entrada = timezone.now() - timedelta(days=90)
+        entrada = timezone.localtime() - timedelta(days=90)
         self.deportista.fecha_entrada_novato = entrada
         self.deportista.save(update_fields=['fecha_entrada_novato'])
         base = entrada.date().replace(day=1)
@@ -633,7 +633,7 @@ class PagoModuleTest(APITestCase):
     def test_historial_list(self):
         PagoHistorial.objects.create(
             Deportista=self.novato, monto=50, usuario=self.admin,
-            mes_correspondiente=timezone.now().date().replace(day=1)
+            mes_correspondiente=timezone.localdate().replace(day=1)
         )
         response = self.client.get('/api/pagos/')
         self.assertEqual(response.status_code, status.HTTP_200_OK)
@@ -642,7 +642,7 @@ class PagoModuleTest(APITestCase):
     def test_historial_por_deportista(self):
         PagoHistorial.objects.create(
             Deportista=self.novato, monto=50, usuario=self.admin,
-            mes_correspondiente=timezone.now().date().replace(day=1)
+            mes_correspondiente=timezone.localdate().replace(day=1)
         )
         response = self.client.get(f'/api/pagos/por_deportista/?deportista_id={self.novato.id}')
         self.assertEqual(response.status_code, status.HTTP_200_OK)
@@ -673,7 +673,7 @@ class PagoModuleTest(APITestCase):
     def test_historial_delete_admin_only(self):
         pago = PagoHistorial.objects.create(
             Deportista=self.novato, monto=50, usuario=self.admin,
-            mes_correspondiente=timezone.now().date().replace(day=1)
+            mes_correspondiente=timezone.localdate().replace(day=1)
         )
         response = self.client.delete(f'/api/pagos/{pago.id}/')
         self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
@@ -713,12 +713,12 @@ class PagoModuleTest(APITestCase):
         PagoHistorial.objects.create(
             Deportista=self.novato, monto=50, metodo_pago='efectivo', usuario=self.admin,
             fecha_pago=timezone.now() - timedelta(days=10),
-            mes_correspondiente=(timezone.now() - timedelta(days=10)).date().replace(day=1)
+            mes_correspondiente=(timezone.localdate() - timedelta(days=10)).replace(day=1)
         )
         PagoHistorial.objects.create(
             Deportista=self.novato, monto=75, metodo_pago='transferencia', usuario=self.admin,
             fecha_pago=timezone.now() - timedelta(days=5),
-            mes_correspondiente=(timezone.now() - timedelta(days=5)).date().replace(day=1)
+            mes_correspondiente=(timezone.localdate() - timedelta(days=5)).replace(day=1)
         )
         response = self.client.get('/api/pagos/resumen_financiero/')
         self.assertEqual(response.status_code, status.HTTP_200_OK)
@@ -728,7 +728,7 @@ class PagoModuleTest(APITestCase):
     def test_anular_pago(self):
         pago = PagoHistorial.objects.create(
             Deportista=self.novato, monto=50, usuario=self.admin,
-            mes_correspondiente=timezone.now().date().replace(day=1)
+            mes_correspondiente=timezone.localdate().replace(day=1)
         )
         response = self.client.patch(
             f'/api/pagos/{pago.id}/anular/',
@@ -740,7 +740,7 @@ class PagoModuleTest(APITestCase):
         self.assertEqual(response.data['motivo_anulacion'], 'Error en registro')
 
     def test_anular_pago_recalcula_estado_unico_pago(self):
-        mes_pasado = str((timezone.now() - timedelta(days=35)).date().replace(day=1))
+        mes_pasado = str((timezone.localdate() - timedelta(days=35)).replace(day=1))
         self.client.post(
             f'/api/deportistas/{self.novato.id}/pagar/',
             {'monto': 50, 'mes_correspondiente': mes_pasado}, format='json'
@@ -760,8 +760,8 @@ class PagoModuleTest(APITestCase):
         self.assertIsNone(self.novato.ultimo_pago_monto)
 
     def test_anular_pago_recalcula_estado_con_pago_anterior(self):
-        mes_pasado1 = str((timezone.now() - timedelta(days=65)).date().replace(day=1))
-        mes_pasado2 = str((timezone.now() - timedelta(days=35)).date().replace(day=1))
+        mes_pasado1 = str((timezone.localdate() - timedelta(days=65)).replace(day=1))
+        mes_pasado2 = str((timezone.localdate() - timedelta(days=35)).replace(day=1))
         self.novato.ultimo_pago_fecha = timezone.now() - timedelta(days=40)
         self.novato.ultimo_pago_monto = 60
         self.novato.estado_pago = True
@@ -792,7 +792,7 @@ class PagoModuleTest(APITestCase):
         pago = PagoHistorial.objects.create(
             Deportista=self.novato, monto=50, usuario=self.admin,
             anulado=True, motivo_anulacion='Duplicado',
-            mes_correspondiente=timezone.now().date().replace(day=1)
+            mes_correspondiente=timezone.localdate().replace(day=1)
         )
         response = self.client.get(f'/api/pagos/por_deportista/?deportista_id={self.novato.id}')
         self.assertEqual(response.status_code, status.HTTP_200_OK)
@@ -802,11 +802,11 @@ class PagoModuleTest(APITestCase):
     def test_resumen_financiero_excluye_anulados(self):
         PagoHistorial.objects.create(
             Deportista=self.novato, monto=100, usuario=self.admin,
-            mes_correspondiente=timezone.now().date().replace(day=1)
+            mes_correspondiente=timezone.localdate().replace(day=1)
         )
         PagoHistorial.objects.create(
             Deportista=self.novato, monto=50, usuario=self.admin, anulado=True,
-            mes_correspondiente=(timezone.now().date().replace(day=1))
+            mes_correspondiente=(timezone.localdate().replace(day=1))
         )
         response = self.client.get('/api/pagos/resumen_financiero/')
         self.assertEqual(response.status_code, status.HTTP_200_OK)
@@ -816,12 +816,12 @@ class PagoModuleTest(APITestCase):
         PagoHistorial.objects.create(
             Deportista=self.novato, monto=30, usuario=self.admin,
             fecha_pago=timezone.now() - timedelta(days=2),
-            mes_correspondiente=(timezone.now() - timedelta(days=2)).date().replace(day=1)
+            mes_correspondiente=(timezone.localdate() - timedelta(days=2)).replace(day=1)
         )
         PagoHistorial.objects.create(
             Deportista=self.novato, monto=80, usuario=self.admin,
             fecha_pago=timezone.now() - timedelta(days=15),
-            mes_correspondiente=(timezone.now() - timedelta(days=15)).date().replace(day=1)
+            mes_correspondiente=(timezone.localdate() - timedelta(days=15)).replace(day=1)
         )
         response = self.client.get('/api/pagos/resumen_financiero/')
         self.assertEqual(response.status_code, status.HTTP_200_OK)
@@ -829,8 +829,8 @@ class PagoModuleTest(APITestCase):
         self.assertGreaterEqual(response.data['mes']['total'], 110)
 
     def test_anular_ambos_pagos_deja_estado_limpio(self):
-        mes1 = str((timezone.now() - timedelta(days=65)).date().replace(day=1))
-        mes2 = str((timezone.now() - timedelta(days=35)).date().replace(day=1))
+        mes1 = str((timezone.localdate() - timedelta(days=65)).replace(day=1))
+        mes2 = str((timezone.localdate() - timedelta(days=35)).replace(day=1))
         self.client.post(
             f'/api/deportistas/{self.novato.id}/pagar/',
             {'monto': 50, 'metodo_pago': 'efectivo', 'mes_correspondiente': mes1}, format='json'
@@ -2410,6 +2410,66 @@ class MigracionDeportistasTest(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertIn('fecha_inicio_entrenamiento', response.data)
         self.assertEqual(Deportista.objects.count(), 0)
+
+
+
+class ZonaHorariaGuayaquilTest(APITestCase):
+    """El negocio debe usar la fecha local de Guayaquil, no la fecha UTC."""
+
+    FROZEN_UTC = datetime(2026, 11, 1, 3, 47, tzinfo=dt_timezone.utc)
+
+    def setUp(self):
+        self.admin = Usuario.objects.create_user(
+            username='admin@test.com', email='admin@test.com',
+            password='admin123', rol='admin'
+        )
+        self.client.force_authenticate(user=self.admin)
+        self.club = Club.objects.create(nombre='Club TZ', direccion='Dir', activo=True)
+        self.config = ConfigPago.objects.create(monto_mensual=50.00, dia_limite_pagos=10)
+
+    def _novato(self, entrada=None):
+        persona = Persona.objects.create(
+            nombre='TZ', apellido='Guayaquil',
+            fecha_nacimiento=date(2009, 4, 10)
+        )
+        return Deportista.objects.create(
+            persona=persona,
+            club=self.club,
+            es_novato=True,
+            fecha_entrada_novato=entrada or timezone.make_aware(datetime(2026, 9, 1, 12, 0)),
+        )
+
+    def test_ultimo_dia_local_no_permite_pagar_mes_siguiente(self):
+        novato = self._novato()
+        with patch('django.utils.timezone.now', return_value=self.FROZEN_UTC):
+            resp = self.client.post(
+                f'/api/deportistas/{novato.id}/pagar/',
+                {'monto': 50, 'mes_correspondiente': '2026-11-01'},
+                format='json',
+            )
+        self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('mes_correspondiente', resp.data)
+
+    def test_meses_adeudados_no_cuenta_el_mes_siguiente(self):
+        novato = self._novato()
+        with patch('django.utils.timezone.now', return_value=self.FROZEN_UTC):
+            meses = novato.meses_adeudados()
+            self.assertEqual(meses, [date(2026, 9, 1), date(2026, 10, 1)])
+            self.assertNotIn(date(2026, 11, 1), meses)
+            self.assertFalse(novato.pago_al_dia())
+
+    def test_cobranza_y_dia_limite_usan_el_mes_local(self):
+        self._novato()
+        with patch('django.utils.timezone.now', return_value=self.FROZEN_UTC):
+            resp = self.client.get('/api/pagos/cobranza/')
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(resp.data['mes_actual'], '2026-10-01')
+        self.assertEqual(resp.data['dia_limite_pagos'], 10)
+        self.assertEqual(resp.data['morosos_actual'], 1)
+        self.assertEqual(
+            resp.data['results'][0]['meses_adeudados'],
+            ['2026-09-01', '2026-10-01'],
+        )
 
 
 

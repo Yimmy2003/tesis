@@ -3,7 +3,6 @@ from decimal import Decimal
 
 from rest_framework import serializers
 from django.utils import timezone
-from datetime import date
 from .models import (
     Usuario, Persona, Deportista, Representante, Tiempo, ConfigPago, PagoHistorial,
     Club, Asistencia, Horario, Socio, PertenenciaSocioClub, SocioDeportista,
@@ -254,7 +253,7 @@ class DeportistaSerializer(serializers.ModelSerializer):
 
     def get_tiempo_en_novato(self, obj):
         if obj.fecha_entrada_novato:
-            delta = timezone.now() - obj.fecha_entrada_novato
+            delta = timezone.localtime() - obj.fecha_entrada_novato
             dias = delta.days
             meses = dias // 30
             return f"{meses} meses ({dias} días)"
@@ -263,7 +262,7 @@ class DeportistaSerializer(serializers.ModelSerializer):
     def get_requiere_revision_novato(self, obj):
         if not obj.es_novato or not obj.fecha_entrada_novato:
             return False
-        delta = timezone.now() - obj.fecha_entrada_novato
+        delta = timezone.localtime() - obj.fecha_entrada_novato
         return delta.days >= 180
 
     def get_estado_pago(self, obj):
@@ -369,9 +368,10 @@ class DeportistaCreateSerializer(serializers.ModelSerializer):
         return value
 
     def validate_fecha_nacimiento(self, value):
-        if value > timezone.now().date():
+        hoy = timezone.localdate()
+        if value > hoy:
             raise serializers.ValidationError("La fecha de nacimiento no puede ser futura")
-        min_date = timezone.now().date().replace(year=timezone.now().year - 100)
+        min_date = hoy.replace(year=hoy.year - 100)
         if value < min_date:
             raise serializers.ValidationError("La fecha de nacimiento parece ser inválida")
         return value
@@ -407,8 +407,7 @@ class DeportistaCreateSerializer(serializers.ModelSerializer):
                     "Ya existe un deportista registrado con este número de documento"
                 )
             if has_socio:
-                from datetime import date
-                today = date.today()
+                today = timezone.localdate()
                 fn = existing.fecha_nacimiento
                 edad = today.year - fn.year - ((today.month, today.day) < (fn.month, fn.day))
                 if edad < 18:
@@ -429,8 +428,7 @@ class DeportistaCreateSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("La persona especificada no existe")
         if Deportista.objects.filter(persona=persona).exists():
             raise serializers.ValidationError("Esta persona ya está registrada como deportista")
-        from datetime import date
-        today = date.today()
+        today = timezone.localdate()
         fn = persona.fecha_nacimiento
         edad = today.year - fn.year - ((today.month, today.day) < (fn.month, fn.day))
         if edad < 18:
@@ -974,10 +972,11 @@ class SocioCreateSerializer(serializers.ModelSerializer):
         ]
 
     def validate_fecha_nacimiento(self, value):
-        if value > date.today():
+        hoy = timezone.localdate()
+        if value > hoy:
             raise serializers.ValidationError("La fecha de nacimiento no puede ser futura")
-        edad = date.today().year - value.year - (
-            (date.today().month, date.today().day) < (value.month, value.day)
+        edad = hoy.year - value.year - (
+            (hoy.month, hoy.day) < (value.month, value.day)
         )
         if edad < 18:
             raise serializers.ValidationError("Un socio debe ser mayor de 18 años")
