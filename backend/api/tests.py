@@ -2473,3 +2473,36 @@ class ZonaHorariaGuayaquilTest(APITestCase):
 
 
 
+class SeedDatosPruebaGuardTest(TestCase):
+    """El seed destructivo solo debe correr con la confirmación explícita."""
+
+    @override_settings(DEBUG=False)
+    def test_rechaza_con_debug_false_sin_flag(self):
+        with self.assertRaises(CommandError) as ctx:
+            call_command('seed_datos_prueba')
+        self.assertIn('--i-know-this-wipes-data', str(ctx.exception))
+
+    @override_settings(DEBUG=True)
+    def test_rechaza_con_motor_no_sqlite_sin_flag(self):
+        with patch('api.management.commands.seed_datos_prueba.connection') as conn:
+            conn.vendor = 'postgresql'
+            with self.assertRaises(CommandError) as ctx:
+                call_command('seed_datos_prueba')
+        self.assertIn('--i-know-this-wipes-data', str(ctx.exception))
+
+    @override_settings(DEBUG=False)
+    def test_corre_con_flag_aunque_debug_sea_false(self):
+        Usuario.objects.create_superuser(
+            username='seed-admin',
+            email='seed-admin@test.com',
+            password='SeedAdmin2026!',
+        )
+        with patch.dict(os.environ, {'SEED_PROFESOR_PASSWORD': 'ProfesorTest2026!'}):
+            call_command(
+                'seed_datos_prueba',
+                '--i-know-this-wipes-data',
+                stdout=StringIO(),
+            )
+        self.assertTrue(Deportista.objects.exists())
+        self.assertTrue(ConfigPago.objects.exists())
+
