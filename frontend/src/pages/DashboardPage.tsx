@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../hooks/useAuth';
 import { Icon, type IconName } from '../components/ui/Icon';
-import { asistenciaService, deportivoService, pagoHistorialService } from '../services/api';
+import { asistenciaService, deportivoService, pagoHistorialService, unwrapList } from '../services/api';
 import type { CobranzaResponse } from '../types';
 
 interface CardItem {
@@ -24,7 +24,7 @@ export function DashboardPage() {
 
   const { data: novatos } = useQuery({
     queryKey: ['deportistas', 'novatos'],
-    queryFn: () => deportivoService.getAll({ es_novato: true }).then((r) => r.data.results),
+    queryFn: () => deportivoService.getAll({ es_novato: true }).then((r) => unwrapList(r.data)),
     enabled: isAdmin,
   });
 

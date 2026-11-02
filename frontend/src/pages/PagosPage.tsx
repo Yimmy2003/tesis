@@ -307,6 +307,7 @@ export function PagosPage() {
                             monto: Number(config?.monto_mensual) || 0,
                             mesCorrespondiente: d.meses_adeudados[0],
                             metodo: 'efectivo',
+                            notas: '',
                             numeroComprobante: '', comprobanteImagen: null,
                           })
                         }
@@ -372,6 +373,7 @@ export function PagosPage() {
                         monto: Number(config?.monto_mensual) || 0,
                         mesCorrespondiente: d.meses_adeudados[0],
                         metodo: 'efectivo',
+                        notas: '',
                         numeroComprobante: '', comprobanteImagen: null,
                       })
                     }

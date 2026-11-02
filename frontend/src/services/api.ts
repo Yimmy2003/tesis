@@ -70,6 +70,7 @@ export const deportivoService = {
     fecha_inicio_entrenamiento?: string;
     es_novato?: boolean;
     horarios?: number[];
+    persona_id_existente?: number | null;
   }) => {
     const formData = new FormData();
     formData.append('nombre', data.nombre);

@@ -55,7 +55,7 @@ export function DeportistasPage() {
   const deportistas = (response as any)?.results || (response as any) || [];
 
   const setNovatoMutation = useMutation({
-    mutationFn: ({ id, action }: { id: number; action: 'asignar' | 'quitar' }) =>
+    mutationFn: ({ id, action }: { id: number; action: 'asignar' | 'quitar' | 'promover' }) =>
       deportivoService.setNovato(id, action),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['deportistas'] });

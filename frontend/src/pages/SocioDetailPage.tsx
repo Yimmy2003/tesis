@@ -48,7 +48,7 @@ export function SocioDetailPage() {
         return;
       }
       const msg = error.response?.data
-        ? Object.values(error.response.data as Record<string, string[]>).flat().join(', ')
+        ? Object.values(error.response.data as unknown as Record<string, string[]>).flat().join(', ')
         : 'Error al vincular deportista';
       addToast(msg, 'error');
     },

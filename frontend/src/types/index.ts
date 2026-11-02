@@ -40,6 +40,7 @@ export interface Deportista {
   nombre: string;
   apellido: string;
   fecha_nacimiento: string;
+  numero_documento: string;
   fecha_inicio_entrenamiento: string;
   fecha_entrada_novato: string | null;
   es_novato: boolean;
