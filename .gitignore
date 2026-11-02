@@ -4,8 +4,6 @@ db.sqlite3
 __pycache__/
 *.pyc
 *.pyo
-.env
-.env.local
 .DS_Store
 *.log
 
@@ -14,3 +12,19 @@ venv/
 
 # Django media uploads
 media/
+
+# Respaldos de sesión
+respaldo-sesion-*.json
+
+# Bases de datos locales
+*.sqlite3
+
+# Backups del proyecto
+backend/backups/
+
+# Archivos de entorno
+.env
+.env.local
+
+# Archivos de bloqueo
+.~lock.*

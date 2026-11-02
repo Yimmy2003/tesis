@@ -492,6 +492,8 @@ python manage.py create_admin
 python manage.py runserver
 ```
 
+> Las contraseñas de desarrollo se pasan por variable de entorno (`ADMIN_PASSWORD`, `SEED_PROFESOR_PASSWORD`) y no se reutilizan en producción.
+
 ### Frontend (React + Vite)
 
 ```bash
