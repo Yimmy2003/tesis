@@ -11,7 +11,7 @@ import { DeportistaFormPage } from './pages/DeportistaFormPage';
 import { DeportistaDetailPage } from './pages/DeportistaDetailPage';
 import { TiemposPage } from './pages/TiemposPage';
 import { PagosPage } from './pages/PagosPage';
-import { ConfigPage } from './pages/ConfigPage';
+import { ConfiguracionPage } from './pages/ConfiguracionPage';
 import { UsuariosPage } from './pages/UsuariosPage';
 import { AgregarProfesorPage } from './pages/AgregarProfesorPage';
 import { ClubesPage } from './pages/ClubesPage';
@@ -55,7 +55,8 @@ function AppRoutes() {
                 <Route path="/deportistas/:id/editar" element={<DeportistaEditPage />} />
                 <Route path="/tiempos" element={<TiemposPage />} />
                 <Route path="/pagos" element={<AdminRoute><PagosPage /></AdminRoute>} />
-                <Route path="/config" element={<AdminRoute><ConfigPage /></AdminRoute>} />
+                <Route path="/config" element={<AdminRoute><ConfiguracionPage /></AdminRoute>} />
+                <Route path="/configuracion" element={<AdminRoute><Navigate to="/config" replace /></AdminRoute>} />
                 <Route path="/usuarios" element={<UsuariosPage />} />
                 <Route path="/agregar-profesor" element={<AdminRoute><AgregarProfesorPage /></AdminRoute>} />
                 <Route path="/clubes" element={<AdminRoute><ClubesPage /></AdminRoute>} />

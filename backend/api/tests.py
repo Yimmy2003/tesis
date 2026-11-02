@@ -2295,3 +2295,121 @@ class HorarioModuleTest(APITestCase):
 
 
 
+class MigracionDeportistasTest(APITestCase):
+    """Atletas migrados que ya entrenaban antes de existir el sistema."""
+
+    def setUp(self):
+        self.admin = Usuario.objects.create_user(
+            username='admin@test.com', email='admin@test.com',
+            password='admin123', rol='admin'
+        )
+        self.profesor = Usuario.objects.create_user(
+            username='prof@test.com', email='prof@test.com',
+            password='prof123', rol='profesor'
+        )
+        self.club = Club.objects.create(nombre='Club Test', direccion='Dir', activo=True)
+
+    def _payload(self, **extra):
+        data = {
+            'nombre': 'Migrado', 'apellido': 'Test',
+            'fecha_nacimiento': '2012-05-15',
+            'club': self.club.id,
+        }
+        data.update(extra)
+        return data
+
+    def test_admin_crea_nadador_con_fecha_historica(self):
+        """Caso A: admin migra atleta con años de entrenamiento como 'Nadador'."""
+        self.client.force_authenticate(user=self.admin)
+        hace_anios = (timezone.localdate() - timedelta(days=365 * 3)).strftime('%Y-%m-%d')
+        response = self.client.post('/api/deportistas/', self._payload(
+            fecha_inicio_entrenamiento=hace_anios,
+            es_novato='false',
+        ))
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        dep = Deportista.objects.get(id=response.data['id'])
+        self.assertFalse(dep.es_novato)
+        self.assertIsNone(dep.fecha_entrada_novato)
+        self.assertEqual(
+            dep.fecha_inicio_entrenamiento.strftime('%Y-%m-%d'),
+            hace_anios
+        )
+
+        detail = self.client.get(f'/api/deportistas/{dep.id}/')
+        self.assertFalse(detail.data['requiere_revision_novato'])
+        self.assertTrue(detail.data['estado_pago'])
+        self.assertEqual(detail.data['meses_adeudados'], [])
+        self.assertIsNone(detail.data['tiempo_en_novato'])
+
+        pagar = self.client.post(
+            f'/api/deportistas/{dep.id}/pagar/',
+            {'monto': 50, 'mes_correspondiente': timezone.localdate().replace(day=1).isoformat()},
+            format='json'
+        )
+        self.assertEqual(pagar.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_admin_crea_novato_migrado_sin_deuda_retroactiva(self):
+        """Caso B: migrado que sigue en período de prueba. Deuda empieza HOY, no retroactiva."""
+        self.client.force_authenticate(user=self.admin)
+        hace_anios = (timezone.localdate() - timedelta(days=365 * 2)).strftime('%Y-%m-%d')
+        response = self.client.post('/api/deportistas/', self._payload(
+            fecha_inicio_entrenamiento=hace_anios,
+            es_novato='true',
+        ))
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        dep = Deportista.objects.get(id=response.data['id'])
+        self.assertTrue(dep.es_novato)
+        self.assertEqual(
+            dep.fecha_inicio_entrenamiento.strftime('%Y-%m-%d'),
+            hace_anios
+        )
+        self.assertIsNotNone(dep.fecha_entrada_novato)
+        self.assertEqual(
+            timezone.localtime(dep.fecha_entrada_novato).date(),
+            timezone.localdate()
+        )
+
+        detail = self.client.get(f'/api/deportistas/{dep.id}/')
+        meses = detail.data['meses_adeudados']
+        primer_dia_mes = timezone.localdate().replace(day=1).isoformat()
+        self.assertEqual(meses, [primer_dia_mes])
+
+    def test_profesor_crea_deportista_con_comportamiento_automatico(self):
+        """Caso C: profesor (no admin) mantiene el comportamiento de nacer novato hoy."""
+        self.client.force_authenticate(user=self.profesor)
+        response = self.client.post('/api/deportistas/', self._payload())
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        dep = Deportista.objects.get(id=response.data['id'])
+        self.assertTrue(dep.es_novato)
+        self.assertEqual(
+            timezone.localtime(dep.fecha_inicio_entrenamiento).date(),
+            timezone.localdate()
+        )
+        self.assertEqual(
+            timezone.localtime(dep.fecha_entrada_novato).date(),
+            timezone.localdate()
+        )
+
+    def test_profesor_no_puede_enviar_campos_de_admin(self):
+        """Un profesor que intente enviar los campos admin recibe 403."""
+        self.client.force_authenticate(user=self.profesor)
+        response = self.client.post('/api/deportistas/', self._payload(
+            fecha_inicio_entrenamiento='2019-01-01',
+            es_novato='false',
+        ))
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(Deportista.objects.count(), 0)
+
+    def test_fecha_inicio_futura_rechazada(self):
+        self.client.force_authenticate(user=self.admin)
+        futura = (timezone.localdate() + timedelta(days=30)).strftime('%Y-%m-%d')
+        response = self.client.post('/api/deportistas/', self._payload(
+            fecha_inicio_entrenamiento=futura,
+            es_novato='true',
+        ))
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('fecha_inicio_entrenamiento', response.data)
+        self.assertEqual(Deportista.objects.count(), 0)
+
+
+

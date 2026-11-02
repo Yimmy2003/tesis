@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
+import { Watermark } from '../components/Watermark';
 
 export function LoginPage() {
   const [email, setEmail] = useState('');
@@ -28,7 +29,9 @@ export function LoginPage() {
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-slate-100">
-      <div className="w-full max-w-md mx-4 sm:mx-0 p-6 sm:p-8 bg-white rounded-lg shadow-md">
+      <Watermark placement="arriba" />
+
+      <div className="w-full max-w-md mx-4 sm:mx-0 p-6 sm:p-8 bg-white rounded-lg shadow-md relative z-10">
         <h1 className="text-2xl font-bold text-center mb-6 text-slate-800">
           AquaTrack
         </h1>

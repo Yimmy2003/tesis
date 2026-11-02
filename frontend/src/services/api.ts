@@ -67,6 +67,8 @@ export const deportivoService = {
     representantes?: Representante[];
     club?: number | null;
     socio_id?: number | null;
+    fecha_inicio_entrenamiento?: string;
+    es_novato?: boolean;
     horarios?: number[];
   }) => {
     const formData = new FormData();
@@ -81,6 +83,10 @@ export const deportivoService = {
     if (data.foto) formData.append('foto', data.foto);
     if (data.club) formData.append('club', String(data.club));
     if (data.socio_id) formData.append('socio_id', String(data.socio_id));
+    if (data.fecha_inicio_entrenamiento)
+      formData.append('fecha_inicio_entrenamiento', data.fecha_inicio_entrenamiento);
+    if (data.es_novato !== undefined)
+      formData.append('es_novato', String(data.es_novato));
     if (data.representantes) {
       formData.append('representantes', JSON.stringify(data.representantes));
     }

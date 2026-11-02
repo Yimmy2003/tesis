@@ -11,6 +11,13 @@ from .models import (
 )
 
 
+class OptionalBooleanField(serializers.BooleanField):
+    """BooleanField que, al recibir un formulario multipart, trata un campo
+    ausente como "no enviado" en vez de asumir False (default de DRF).
+    Así prevalece el default del modelo/serializer."""
+    default_empty_html = serializers.empty
+
+
 class ClubSerializer(serializers.ModelSerializer):
     deportistas_count = serializers.SerializerMethodField()
     logo_url = serializers.SerializerMethodField()
@@ -312,6 +319,16 @@ class DeportistaCreateSerializer(serializers.ModelSerializer):
     nombre = serializers.CharField(max_length=100, write_only=True)
     apellido = serializers.CharField(max_length=100, write_only=True)
     fecha_nacimiento = serializers.DateField(write_only=True)
+    fecha_inicio_entrenamiento = serializers.DateTimeField(
+        required=False,
+        input_formats=['iso-8601', '%Y-%m-%d', '%Y-%m-%dT%H:%M:%S', '%Y-%m-%dT%H:%M:%S.%f'],
+        help_text='Solo admin. Fecha real de inicio (histórica). Default: hoy.',
+    )
+    es_novato = OptionalBooleanField(
+        required=False,
+        help_text='Solo admin. False = "Nadador (ya entrena)". Default: True.',
+    )
+    activo = OptionalBooleanField(required=False)
     club = serializers.PrimaryKeyRelatedField(queryset=Club.objects.all(), required=True)
     direccion = serializers.CharField(max_length=255, required=False, write_only=True, default='')
     email_contacto = serializers.EmailField(required=False, write_only=True, default='')
@@ -327,7 +344,8 @@ class DeportistaCreateSerializer(serializers.ModelSerializer):
             'id', 'nombre', 'apellido', 'fecha_nacimiento', 'activo',
             'direccion', 'tipo_sangre', 'email_contacto', 'telefono', 'foto',
             'observaciones_medicas', 'representantes', 'club', 'socio_id',
-            'numero_documento', 'persona_id_existente', 'horarios'
+            'numero_documento', 'persona_id_existente',
+            'fecha_inicio_entrenamiento', 'es_novato', 'horarios'
         ]
 
     def to_internal_value(self, data):
@@ -356,6 +374,11 @@ class DeportistaCreateSerializer(serializers.ModelSerializer):
         min_date = timezone.now().date().replace(year=timezone.now().year - 100)
         if value < min_date:
             raise serializers.ValidationError("La fecha de nacimiento parece ser inválida")
+        return value
+
+    def validate_fecha_inicio_entrenamiento(self, value):
+        if value > timezone.now():
+            raise serializers.ValidationError("La fecha de inicio de entrenamiento no puede ser futura")
         return value
 
     def validate_nombre(self, value):
@@ -436,6 +459,20 @@ class DeportistaCreateSerializer(serializers.ModelSerializer):
         return value
 
     def validate(self, data):
+        campos_admin = ('fecha_inicio_entrenamiento', 'es_novato')
+        enviados = [
+            c for c in campos_admin
+            if self.initial_data.get(c) not in (None, '')
+        ]
+        if enviados:
+            request = self.context.get('request')
+            es_admin = bool(request and getattr(request.user, 'rol', None) == 'admin')
+            if not es_admin:
+                from rest_framework.exceptions import PermissionDenied
+                nombre_campos = ', '.join(f'"{c}"' for c in enviados)
+                raise PermissionDenied(
+                    f'Solo un administrador puede establecer {nombre_campos} al crear un deportista.'
+                )
         persona_id_existente = self.initial_data.get('persona_id_existente')
         if persona_id_existente:
             socio = Socio.objects.filter(persona_id=persona_id_existente, estado='ACTIVO').first()
@@ -458,6 +495,7 @@ class DeportistaCreateSerializer(serializers.ModelSerializer):
         socio_id = validated_data.pop('socio_id', None)
         persona_id_existente = validated_data.pop('persona_id_existente', None)
         numero_documento = validated_data.pop('numero_documento', '').strip()
+        es_novato = validated_data.pop('es_novato', True)
 
         nombre = validated_data.pop('nombre')
         apellido = validated_data.pop('apellido')
@@ -482,7 +520,10 @@ class DeportistaCreateSerializer(serializers.ModelSerializer):
             persona = Persona.objects.create(**persona_data)
 
         deportista = Deportista.objects.create(
-            persona=persona, fecha_entrada_novato=timezone.now(), **validated_data
+            persona=persona,
+            es_novato=es_novato,
+            fecha_entrada_novato=timezone.localtime() if es_novato else None,
+            **validated_data
         )
         if horarios:
             deportista.horarios.set(horarios)

@@ -10,6 +10,11 @@ import type { Representante } from '../types';
 
 const tiposSangre = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'] as const;
 
+function localToday(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 function calcularEdad(fechaNacimiento: string): number | null {
   if (!fechaNacimiento) return null;
   const hoy = new Date();
@@ -46,6 +51,8 @@ const initialRepresentante = (): Representante => ({
 export function DeportistaFormPage() {
   const [searchParams] = useSearchParams();
   const initialSocioId = searchParams.get('socio_id');
+  const { user } = useAuth();
+  const isAdmin = user?.rol === 'admin';
 
   const [formData, setFormData] = useState({
     nombre: '',
@@ -59,6 +66,8 @@ export function DeportistaFormPage() {
     observaciones_medicas: '',
     club: '' as string,
     socio_id: initialSocioId || '' as string,
+    fecha_inicio_entrenamiento: localToday(),
+    es_novato: true,
   });
   const [representantes, setRepresentantes] = useState<Representante[]>([
     initialRepresentante(),
@@ -320,6 +329,12 @@ export function DeportistaFormPage() {
 
     createMutation.mutate({
       ...d,
+      ...(isAdmin
+        ? {
+            fecha_inicio_entrenamiento: d.fecha_inicio_entrenamiento,
+            es_novato: d.es_novato,
+          }
+        : {}),
       club: d.club ? Number(d.club) : null,
       socio_id: d.socio_id ? Number(d.socio_id) : null,
       persona_id_existente: personaIdExistente ?? null,
@@ -587,6 +602,72 @@ export function DeportistaFormPage() {
               </span>
             </div>
           )}
+
+          {isAdmin && (
+            <div className="bg-slate-50 border border-slate-200 rounded-lg p-4 space-y-4">
+              <div>
+                <h3 className="text-sm font-semibold text-slate-700">
+                  Migración de atletas (solo admin)
+                </h3>
+                <p className="text-xs text-slate-500 mt-1">
+                  Para atletas que ya entrenaban antes de existir el sistema.
+                </p>
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1">
+                  Fecha real de inicio de entrenamiento
+                </label>
+                <input
+                  type="date"
+                  value={formData.fecha_inicio_entrenamiento}
+                  max={localToday()}
+                  onChange={(e) =>
+                    setFormData({ ...formData, fecha_inicio_entrenamiento: e.target.value })
+                  }
+                  className={inputClass()}
+                />
+                <p className="text-xs text-slate-400 mt-1">
+                  Solo informativo. Refleja el historial real del atleta.
+                </p>
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1">
+                  Situación del atleta
+                </label>
+                <select
+                  value={formData.es_novato ? 'novato' : 'nadador'}
+                  onChange={(e) =>
+                    setFormData({
+                      ...formData,
+                      es_novato: e.target.value === 'novato',
+                    })
+                  }
+                  className={inputClass()}
+                >
+                  <option value="novato">Novato (nuevo / en período de prueba)</option>
+                  <option value="nadador">Nadador (ya entrena)</option>
+                </select>
+              </div>
+
+              {formData.es_novato ? (
+                <p className="text-xs text-slate-500">
+                  El período de prueba y la deuda mensual contarán desde la fecha de
+                  registro (hoy), no retroactivo.
+                </p>
+              ) : (
+                <div className="bg-blue-50 border border-blue-200 rounded-lg p-3">
+                  <p className="text-xs text-blue-700">
+                    No aplica período de prueba ni pagos mensuales. Sin fecha de
+                    entrada a novato.
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
         {/* Horarios habituales */}
         <div className="bg-white p-6 rounded-lg shadow-sm border border-slate-200 space-y-3">
           <div className="border-b border-slate-200 pb-2">

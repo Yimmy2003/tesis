@@ -2,6 +2,7 @@ import { type ReactNode, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { Icon, type IconName } from './ui/Icon';
+import { Watermark } from './Watermark';
 
 interface NavItem {
   label: string;
@@ -23,7 +24,7 @@ const navItems: NavItem[] = [
   { label: 'Pagos', path: '/pagos', icon: 'payment', adminOnly: true },
   { label: 'Usuarios', path: '/usuarios', icon: 'users' },
   { label: 'Agregar Profesor', path: '/agregar-profesor', icon: 'add-user', adminOnly: true },
-  { label: 'Configuración', path: '/config', icon: 'settings', adminOnly: true },
+  { label: 'Configuración del Sistema', path: '/config', icon: 'settings', adminOnly: true },
 ];
 
 export function Layout({ children }: { children: ReactNode }) {
@@ -78,7 +79,9 @@ export function Layout({ children }: { children: ReactNode }) {
 
   return (
     <div className="min-h-screen bg-slate-100 flex flex-col">
-      <div className="flex items-center justify-between bg-slate-800 text-white px-4 py-3 md:hidden shrink-0" style={{ paddingTop: 'max(0.75rem, env(safe-area-inset-top))' }}>
+      <Watermark />
+
+      <div className="flex items-center justify-between bg-slate-800 text-white px-4 py-3 md:hidden shrink-0 relative z-10" style={{ paddingTop: 'max(0.75rem, env(safe-area-inset-top))' }}>
         <button onClick={() => setMenuOpen(!menuOpen)} className="p-2.5 rounded hover:bg-slate-700" aria-label="Menú">
           <Icon name="menu" className="w-6 h-6" />
         </button>
@@ -86,7 +89,7 @@ export function Layout({ children }: { children: ReactNode }) {
         <span className="text-xs text-slate-400 capitalize">{user?.rol}</span>
       </div>
 
-      <div className="flex flex-1 min-h-0">
+      <div className="flex flex-1 min-h-0 relative z-10">
         <aside className="hidden md:flex w-64 bg-slate-800 text-white flex-col shrink-0">
           {navContent}
         </aside>
