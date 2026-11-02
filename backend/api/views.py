@@ -1,5 +1,6 @@
 import logging
 from datetime import date, timedelta
+from decimal import Decimal
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
@@ -7,6 +8,7 @@ from rest_framework.permissions import IsAuthenticated, BasePermission
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.exceptions import ValidationError, PermissionDenied, NotFound
 from django.db import transaction
+from django.db.models import ProtectedError
 from django.utils import timezone
 
 logger = logging.getLogger(__name__)
@@ -37,6 +39,15 @@ class DeportistaPagination(PageNumberPagination):
     page_size = 20
     page_size_query_param = 'page_size'
     max_page_size = 100
+
+
+def _formatear_tiempo_en_novato(fecha):
+    if not fecha:
+        return None
+    delta = timezone.localtime() - fecha
+    dias = delta.days
+    meses = dias // 30
+    return f"{meses} meses ({dias} días)"
 
 
 class IsAdminUser(BasePermission):
@@ -188,6 +199,15 @@ class DeportistaViewSet(viewsets.ModelViewSet):
             queryset = queryset.filter(club_id=club)
         
         return queryset.order_by('persona__apellido', 'persona__nombre')
+
+    def perform_destroy(self, instance):
+        try:
+            instance.delete()
+        except ProtectedError:
+            raise ValidationError(
+                'No se puede eliminar: el deportista tiene pagos registrados en el '
+                'historial. Desactívelo con activo=False para retirarlo del sistema.'
+            )
 
     def perform_update(self, serializer):
         representantes_data = self.request.data.get('representantes')
@@ -473,7 +493,7 @@ class DeportistaViewSet(viewsets.ModelViewSet):
         with transaction.atomic():
             Deportista.objects.filter(pk=pk).update(
                 estado_pago=True,
-                ultimo_pago_fecha=timezone.now(),
+                ultimo_pago_fecha=timezone.localtime(),
                 ultimo_pago_monto=monto
             )
             PagoHistorial.objects.create(
@@ -571,7 +591,7 @@ class ConfigPagoViewSet(viewsets.ModelViewSet):
 
 
 class PagoHistorialViewSet(viewsets.ModelViewSet):
-    queryset = PagoHistorial.objects.select_related('Deportista', 'usuario').all()
+    queryset = PagoHistorial.objects.select_related('Deportista', 'usuario', 'anulado_por').all()
     permission_classes = [IsAuthenticated]
 
     def get_serializer_class(self):
@@ -603,7 +623,12 @@ class PagoHistorialViewSet(viewsets.ModelViewSet):
         deportista_id = request.query_params.get('deportista_id')
         if not deportista_id:
             raise ValidationError({'deportista_id': 'Este parámetro es requerido'})
-        pagos = PagoHistorial.objects.filter(Deportista_id=deportista_id).order_by('-fecha_pago')
+        pagos = (
+            PagoHistorial.objects
+            .select_related('Deportista', 'usuario', 'anulado_por')
+            .filter(Deportista_id=deportista_id)
+            .order_by('-fecha_pago')
+        )
         serializer = PagoHistorialSerializer(pagos, many=True)
         return Response(serializer.data)
 
@@ -615,7 +640,9 @@ class PagoHistorialViewSet(viewsets.ModelViewSet):
         motivo = request.data.get('motivo_anulacion', '')
         pago.anulado = True
         pago.motivo_anulacion = motivo
-        pago.save(update_fields=['anulado', 'motivo_anulacion'])
+        pago.anulado_por = request.user
+        pago.fecha_anulacion = timezone.localtime()
+        pago.save(update_fields=['anulado', 'motivo_anulacion', 'anulado_por', 'fecha_anulacion'])
 
         ultimo_valido = (
             PagoHistorial.objects
@@ -687,6 +714,85 @@ class PagoHistorialViewSet(viewsets.ModelViewSet):
             ],
             'por_metodo': list(por_metodo),
         })
+
+    @action(detail=False, methods=['get'])
+    def cobranza(self, request):
+        """Quién me debe: novatos con deuda real (meses no pagados).
+
+        Devuelve la lista paginada de morosos con sus meses adeudados y el
+        monto por deportista, más la cartera total (suma de la deuda) y
+        cuántos deben el mes actual. Sin N+1: los pagos válidos se traen
+        con un solo Prefetch.
+        """
+        if request.user.rol != 'admin':
+            raise PermissionDenied('Solo administradores pueden ver la cobranza')
+        from django.db.models import Prefetch
+
+        mes_actual = timezone.localdate().replace(day=1)
+        config = ConfigPago.objects.first()
+        tarifa = config.monto_mensual if config else 0
+
+        novatos = (
+            Deportista.objects
+            .filter(es_novato=True)
+            .select_related('persona')
+            .prefetch_related(
+                Prefetch(
+                    'pagos',
+                    queryset=PagoHistorial.objects.filter(anulado=False),
+                    to_attr='_pagos_validos',
+                )
+            )
+            .order_by('persona__apellido', 'persona__nombre')
+        )
+
+        morosos = []
+        cartera = Decimal('0.00')
+        morosos_actual = 0
+        for n in novatos:
+            fecha_ref = n.fecha_entrada_novato or n.fecha_inicio_entrenamiento
+            if hasattr(fecha_ref, 'date'):
+                fecha_ref = timezone.localtime(fecha_ref).date()
+            inicio = fecha_ref.replace(day=1)
+            pagados = {p.mes_correspondiente for p in getattr(n, '_pagos_validos', [])}
+            adeudados = []
+            actual = inicio
+            while actual <= mes_actual:
+                if actual not in pagados:
+                    adeudados.append(actual)
+                if actual.month == 12:
+                    actual = actual.replace(year=actual.year + 1, month=1)
+                else:
+                    actual = actual.replace(month=actual.month + 1)
+            if not adeudados:
+                continue
+            debe_actual = mes_actual in adeudados
+            if debe_actual:
+                morosos_actual += 1
+            monto_total = tarifa * len(adeudados)
+            cartera += monto_total
+            morosos.append({
+                'id': n.id,
+                'nombre': n.persona.nombre,
+                'apellido': n.persona.apellido,
+                'tiempo_en_novato': _formatear_tiempo_en_novato(n.fecha_entrada_novato),
+                'fecha_entrada_novato': n.fecha_entrada_novato,
+                'meses_adeudados': [str(m) for m in adeudados],
+                'meses_adeudados_count': len(adeudados),
+                'debe_mes_actual': debe_actual,
+                'monto_total': str(monto_total),
+            })
+
+        paginator = DeportistaPagination()
+        page = paginator.paginate_queryset(morosos, request, view=self)
+        response = paginator.get_paginated_response(page)
+        response.data['cartera_total'] = str(cartera)
+        response.data['morosos_actual'] = morosos_actual
+        response.data['mes_actual'] = mes_actual.isoformat()
+        response.data['tarifa_mensual'] = str(tarifa)
+        response.data['dia_limite_pagos'] = config.dia_limite_pagos if config else 10
+        return response
+
 
 
 class AsistenciaViewSet(viewsets.ModelViewSet):

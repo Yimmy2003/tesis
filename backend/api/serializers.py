@@ -1,4 +1,5 @@
 import json
+from decimal import Decimal
 
 from rest_framework import serializers
 from django.utils import timezone
@@ -505,12 +506,63 @@ class TiempoCreateSerializer(serializers.ModelSerializer):
 class ConfigPagoSerializer(serializers.ModelSerializer):
     class Meta:
         model = ConfigPago
-        fields = ['id', 'monto_mensual']
+        fields = ['id', 'monto_mensual', 'dia_limite_pagos']
 
     def validate_monto_mensual(self, value):
         if value < 0:
             raise serializers.ValidationError("El monto no puede ser negativo")
         return value
+
+    def validate_dia_limite_pagos(self, value):
+        if value < 1 or value > 28:
+            raise serializers.ValidationError("El día límite debe estar entre 1 y 28")
+        return value
+
+
+def _errores_pago_novato(deportista, mes, monto):
+    """Valida mes y monto de un pago para un NOVATO.
+
+    Reglas de integridad del módulo de pagos:
+    - El mes debe pertenecer al período de deuda real (desde la entrada como
+      novato hasta el mes actual; nunca futuros).
+    - El monto debe coincidir con la mensualidad vigente (ConfigPago).
+    - Sin mensualidad configurada no se puede registrar pagos.
+
+    Retorna un dict {campo: mensaje} o {} si no hay errores. Si el deportista
+    es nadador retorna {} y deja que cada endpoint reporte el rechazo."""
+    errores = {}
+    if not deportista.es_novato:
+        return errores
+
+    mes_d1 = mes.replace(day=1)
+    hoy_mes = timezone.localdate().replace(day=1)
+    if mes_d1 > hoy_mes:
+        errores['mes_correspondiente'] = 'No se puede pagar un mes futuro'
+        return errores
+
+    fecha_ref = deportista.fecha_entrada_novato or deportista.fecha_inicio_entrenamiento
+    if hasattr(fecha_ref, 'date'):
+        fecha_ref = timezone.localtime(fecha_ref).date()
+    inicio = fecha_ref.replace(day=1)
+    if mes_d1 < inicio:
+        errores['mes_correspondiente'] = (
+            'El mes no corresponde a la deuda del deportista '
+            f'(la deuda inicia en {inicio.isoformat()})'
+        )
+
+    config = ConfigPago.objects.first()
+    tarifa = config.monto_mensual if config else 0
+    if not tarifa:
+        errores['monto'] = 'Debe configurarse la mensualidad (ConfigPago) antes de registrar pagos'
+    else:
+        monto_dec = Decimal(str(monto)).quantize(Decimal('0.01'))
+        if monto_dec != tarifa:
+            errores['monto'] = (
+                f'El monto ($ {monto_dec:.2f}) no coincide con la mensualidad '
+                f'vigente ($ {tarifa:.2f}). Registre un pago parcial/sobrepago '
+                'de forma explícita si el club desea aceptarlo.'
+            )
+    return errores
 
 
 class PagoDeportistaSerializer(serializers.Serializer):
@@ -529,19 +581,21 @@ class PagoDeportistaSerializer(serializers.Serializer):
         return value
 
     def validate_mes_correspondiente(self, value):
-        from datetime import date
         if value.day != 1:
             value = value.replace(day=1)
-        if value > date.today().replace(day=1):
+        if value > timezone.localdate().replace(day=1):
             raise serializers.ValidationError("No se puede pagar un mes futuro")
         return value
 
     def validate(self, data):
-        from datetime import date
         mes = data.get('mes_correspondiente')
         deportista_id = self.context.get('deportista_id')
         if mes and deportista_id:
-            from .models import PagoHistorial
+            deportista = Deportista.objects.filter(pk=deportista_id).first()
+            if deportista:
+                errores = _errores_pago_novato(deportista, mes, data.get('monto'))
+                if errores:
+                    raise serializers.ValidationError(errores)
             duplicado = PagoHistorial.objects.filter(
                 Deportista_id=deportista_id,
                 mes_correspondiente=mes,
@@ -575,13 +629,20 @@ class AsistenciaLoteSerializer(serializers.Serializer):
 class PagoHistorialSerializer(serializers.ModelSerializer):
     nombre_deportista = serializers.CharField(source='Deportista.__str__', read_only=True)
     nombre_usuario = serializers.SerializerMethodField()
+    anulado_por_nombre = serializers.SerializerMethodField()
 
     class Meta:
         model = PagoHistorial
-        fields = ['id', 'Deportista', 'nombre_deportista', 'monto', 'fecha_pago', 'mes_correspondiente', 'metodo_pago', 'usuario', 'nombre_usuario', 'notas', 'numero_comprobante', 'comprobante_imagen', 'anulado', 'motivo_anulacion']
+        fields = ['id', 'Deportista', 'nombre_deportista', 'monto', 'fecha_pago', 'mes_correspondiente', 'metodo_pago', 'usuario', 'nombre_usuario', 'notas', 'numero_comprobante', 'comprobante_imagen', 'anulado', 'motivo_anulacion', 'anulado_por', 'anulado_por_nombre', 'fecha_anulacion']
 
     def get_nombre_usuario(self, obj):
         return f"{obj.usuario.first_name} {obj.usuario.last_name}" if obj.usuario else None
+
+    def get_anulado_por_nombre(self, obj):
+        if not obj.anulado_por:
+            return None
+        u = obj.anulado_por
+        return f"{u.first_name} {u.last_name}".strip() or u.email
 
 
 class PagoHistorialCreateSerializer(serializers.ModelSerializer):
@@ -600,15 +661,18 @@ class PagoHistorialCreateSerializer(serializers.ModelSerializer):
         if deportista and mes:
             if not deportista.es_novato:
                 raise serializers.ValidationError({'Deportista': 'Los nadadores (no novatos) no requieren pago'})
+            errores = _errores_pago_novato(deportista, mes, data.get('monto'))
             duplicado = PagoHistorial.objects.filter(
                 Deportista=deportista,
-                mes_correspondiente=mes,
+                mes_correspondiente=mes.replace(day=1),
                 anulado=False
             ).exists()
             if duplicado:
-                raise serializers.ValidationError(
+                errores['mes_correspondiente'] = (
                     f'Ya existe un pago válido para el mes {mes.strftime("%Y-%m")}'
                 )
+            if errores:
+                raise serializers.ValidationError(errores)
         return data
 
 

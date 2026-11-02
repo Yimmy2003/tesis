@@ -1,8 +1,16 @@
-from django.test import TestCase
+import os
+from io import StringIO
+from unittest.mock import patch
+
+from django.core.management import call_command
+from django.core.management.base import CommandError
+from django.test import TestCase, override_settings
+from django.test.utils import CaptureQueriesContext
+from django.db import connection
 from django.utils import timezone
 from rest_framework.test import APITestCase
 from rest_framework import status
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta, timezone as dt_timezone
 
 from .models import Usuario, Persona, Deportista, Tiempo, ConfigPago, Socio, Club, PertenenciaSocioClub, SocioDeportista, PagoHistorial
 
@@ -258,7 +266,7 @@ class MesCorrespondienteTest(APITestCase):
         )
         self.novato = Deportista.objects.create(
             persona=persona, club=self.club,
-            es_novato=True, fecha_entrada_novato=timezone.now()
+            es_novato=True, fecha_entrada_novato=timezone.now() - timedelta(days=95)
         )
 
     def test_mes_correspondiente_guardado_en_historial(self):
@@ -408,37 +416,27 @@ class TransicionNovatoNadadorTest(APITestCase):
             y = base.year + (total - 1) // 12
             m_adj = (total - 1) % 12 + 1
             return base.replace(year=y, month=m_adj)
-        mes1 = str(base)
-        mes2 = str(mes_offset(1))
-        mes3 = str(mes_offset(2))
-        # FASE 1: Registrar 3 pagos como novato
-        self.client.post(
-            f'/api/deportistas/{self.deportista.id}/pagar/',
-            {'monto': 50, 'mes_correspondiente': mes1}, format='json'
-        )
-        self.client.post(
-            f'/api/deportistas/{self.deportista.id}/pagar/',
-            {'monto': 50, 'mes_correspondiente': mes2}, format='json'
-        )
-        self.client.post(
-            f'/api/deportistas/{self.deportista.id}/pagar/',
-            {'monto': 50, 'mes_correspondiente': mes3}, format='json'
-        )
-        self.assertEqual(PagoHistorial.objects.filter(Deportista=self.deportista).count(), 3)
 
-        # FASE 2: Verificar estado como novato con pago reciente
+        # FASE 1: Registrar los pagos del período de deuda (incluye mes actual)
+        meses_a_pagar = [base, mes_offset(1), mes_offset(2)]
+        mes_actual = timezone.localdate().replace(day=1)
+        if mes_actual not in meses_a_pagar:
+            meses_a_pagar.append(mes_actual)
+        for mes in meses_a_pagar:
+            self.client.post(
+                f'/api/deportistas/{self.deportista.id}/pagar/',
+                {'monto': 50, 'mes_correspondiente': str(mes)}, format='json'
+            )
+        self.assertEqual(
+            PagoHistorial.objects.filter(Deportista=self.deportista).count(),
+            len(meses_a_pagar)
+        )
+
+        # FASE 2: Novato al día = el mes actual está pagado (coherente con meses_adeudados)
         self.deportista.refresh_from_db()
         self.assertTrue(self.deportista.es_novato)
         self.assertTrue(self.deportista.pago_al_dia())
-
-        # Simular pago viejo (>30 días)
-        self.deportista.ultimo_pago_fecha = timezone.now() - timedelta(days=40)
-        self.deportista.save(update_fields=['ultimo_pago_fecha'])
-        self.assertFalse(self.deportista.pago_al_dia())
-
-        # RESTAURAR pago reciente para la transición
-        self.deportista.ultimo_pago_fecha = timezone.now() - timedelta(days=2)
-        self.deportista.save(update_fields=['ultimo_pago_fecha'])
+        self.assertEqual(self.deportista.meses_adeudados(), [])
 
         # FASE 3: Promover a nadador
         resp = self.client.patch(
@@ -459,7 +457,7 @@ class TransicionNovatoNadadorTest(APITestCase):
 
         # FASE 5: Historial sigue visible
         historial = PagoHistorial.objects.filter(Deportista=self.deportista)
-        self.assertEqual(historial.count(), 3)
+        self.assertEqual(historial.count(), len(meses_a_pagar))
         for pago in historial:
             self.assertFalse(pago.anulado)
 
@@ -469,11 +467,11 @@ class TransicionNovatoNadadorTest(APITestCase):
         self.assertTrue(resp.data['estado_pago'])
 
         # FASE 7: Intentar pagar al nadador rechaza
-        # Use a month that doesn't have a valid payment to avoid duplicate check
-        mes_futuro = str(mes_offset(3))
+        # Un mes sin pago válido (anterior al período) para llegar al chequeo de nadador
+        mes_sin_pago = str(mes_offset(-1))
         resp = self.client.post(
             f'/api/deportistas/{self.deportista.id}/pagar/',
-            {'monto': 50, 'mes_correspondiente': mes_futuro}, format='json'
+            {'monto': 50, 'mes_correspondiente': mes_sin_pago}, format='json'
         )
         self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertIn('nadadores', str(resp.data))
@@ -505,7 +503,7 @@ class PagoModuleTest(APITestCase):
         )
         self.novato = Deportista.objects.create(
             persona=self.persona, club=self.club,
-            es_novato=True, fecha_entrada_novato=timezone.now(),
+            es_novato=True, fecha_entrada_novato=timezone.now() - timedelta(days=95),
             estado_pago=False
         )
 
@@ -514,7 +512,7 @@ class PagoModuleTest(APITestCase):
     def test_pagar_novato_exitoso(self):
         response = self.client.post(
             f'/api/deportistas/{self.novato.id}/pagar/',
-            {'monto': 50, 'metodo_pago': 'efectivo', 'mes_correspondiente': str((timezone.now() - timedelta(days=35)).date().replace(day=1))},
+            {'monto': 50, 'metodo_pago': 'efectivo', 'mes_correspondiente': str((timezone.localdate() - timedelta(days=35)).replace(day=1))},
             format='json'
         )
         self.assertEqual(response.status_code, status.HTTP_200_OK)
@@ -528,7 +526,7 @@ class PagoModuleTest(APITestCase):
     def test_pagar_crea_historial(self):
         self.client.post(
             f'/api/deportistas/{self.novato.id}/pagar/',
-            {'monto': 50, 'metodo_pago': 'transferencia', 'numero_comprobante': 'REF-001', 'mes_correspondiente': str((timezone.now() - timedelta(days=35)).date().replace(day=1))},
+            {'monto': 50, 'metodo_pago': 'transferencia', 'numero_comprobante': 'REF-001', 'mes_correspondiente': str((timezone.localdate() - timedelta(days=35)).replace(day=1))},
             format='json'
         )
         pago = PagoHistorial.objects.first()
@@ -543,7 +541,7 @@ class PagoModuleTest(APITestCase):
         self.novato.save()
         response = self.client.post(
             f'/api/deportistas/{self.novato.id}/pagar/',
-            {'monto': 50, 'mes_correspondiente': str((timezone.now() - timedelta(days=35)).date().replace(day=1))}, format='json'
+            {'monto': 50, 'mes_correspondiente': str((timezone.localdate() - timedelta(days=35)).replace(day=1))}, format='json'
         )
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
@@ -552,47 +550,60 @@ class PagoModuleTest(APITestCase):
         self.novato.save()
         response = self.client.post(
             f'/api/deportistas/{self.novato.id}/pagar/',
-            {'monto': 50, 'mes_correspondiente': str((timezone.now() - timedelta(days=35)).date().replace(day=1))}, format='json'
+            {'monto': 50, 'mes_correspondiente': str((timezone.localdate() - timedelta(days=35)).replace(day=1))}, format='json'
         )
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
     def test_pagar_monto_cero_rechaza(self):
         response = self.client.post(
             f'/api/deportistas/{self.novato.id}/pagar/',
-            {'monto': 0, 'mes_correspondiente': str((timezone.now() - timedelta(days=35)).date().replace(day=1))}, format='json'
+            {'monto': 0, 'mes_correspondiente': str((timezone.localdate() - timedelta(days=35)).replace(day=1))}, format='json'
         )
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
     def test_pagar_multiples_pagos(self):
         # Use past months so they don't get rejected as future
-        mes1 = str(timezone.now().date().replace(day=1))
-        mes2 = str((timezone.now() - timedelta(days=35)).date().replace(day=1))
+        mes1 = str(timezone.localdate().replace(day=1))
+        mes2 = str((timezone.localdate() - timedelta(days=35)).replace(day=1))
         self.client.post(
             f'/api/deportistas/{self.novato.id}/pagar/',
             {'monto': 50, 'mes_correspondiente': mes1}, format='json'
         )
         self.client.post(
             f'/api/deportistas/{self.novato.id}/pagar/',
-            {'monto': 75, 'mes_correspondiente': mes2}, format='json'
+            {'monto': 50, 'mes_correspondiente': mes2}, format='json'
         )
         self.assertEqual(PagoHistorial.objects.count(), 2)
         self.novato.refresh_from_db()
-        self.assertEqual(float(self.novato.ultimo_pago_monto), 75.0)
+        self.assertEqual(float(self.novato.ultimo_pago_monto), 50.0)
 
     # --- Vencimiento automático ---
 
     def test_novato_sin_pago_no_al_dia(self):
         self.assertFalse(self.novato.pago_al_dia())
 
-    def test_novato_con_pago_reciente_al_dia(self):
-        self.novato.ultimo_pago_fecha = timezone.now()
-        self.novato.save()
+    def test_novato_con_pago_mes_actual_al_dia(self):
+        mes_actual = timezone.localdate().replace(day=1).isoformat()
+        self.client.post(
+            f'/api/deportistas/{self.novato.id}/pagar/',
+            {'monto': 50, 'mes_correspondiente': mes_actual}, format='json'
+        )
+        self.novato.refresh_from_db()
         self.assertTrue(self.novato.pago_al_dia())
 
-    def test_novato_con_pago_viejo_no_al_dia(self):
-        self.novato.ultimo_pago_fecha = timezone.now() - timedelta(days=31)
-        self.novato.save()
+    def test_novato_con_solo_mes_viejo_pagado_no_al_dia(self):
+        """Contradicción original 'Pagado pero Debe 1 mes': pagar solo un mes
+        viejo debe mostrar el deportista NO al día (y coherente con la deuda)."""
+        mes_viejo = (timezone.localdate() - timedelta(days=35)).replace(day=1).isoformat()
+        self.client.post(
+            f'/api/deportistas/{self.novato.id}/pagar/',
+            {'monto': 50, 'mes_correspondiente': mes_viejo}, format='json'
+        )
+        self.novato.refresh_from_db()
         self.assertFalse(self.novato.pago_al_dia())
+        detail = self.client.get(f'/api/deportistas/{self.novato.id}/')
+        self.assertFalse(detail.data['estado_pago'])
+        self.assertGreater(detail.data['meses_adeudados_count'], 0)
 
     def test_nadador_no_necesita_pago(self):
         self.novato.es_novato = False
@@ -640,22 +651,22 @@ class PagoModuleTest(APITestCase):
     def test_historial_create_actualiza_deportista(self):
         response = self.client.post('/api/pagos/', {
             'Deportista': self.novato.id,
-            'monto': 60,
-            'mes_correspondiente': str(timezone.now().date().replace(day=1)),
+            'monto': 50,
+            'mes_correspondiente': str(timezone.localdate().replace(day=1)),
             'metodo_pago': 'efectivo',
         }, format='json')
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
         self.novato.refresh_from_db()
         self.assertTrue(self.novato.estado_pago)
-        self.assertEqual(float(self.novato.ultimo_pago_monto), 60.0)
+        self.assertEqual(float(self.novato.ultimo_pago_monto), 50.0)
 
     def test_historial_create_nadador_rechaza(self):
         self.novato.es_novato = False
         self.novato.save()
         response = self.client.post('/api/pagos/', {
             'Deportista': self.novato.id,
-            'monto': 60,
-            'mes_correspondiente': str(timezone.now().date().replace(day=1)),
+            'monto': 50,
+            'mes_correspondiente': str(timezone.localdate().replace(day=1)),
         }, format='json')
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
@@ -762,10 +773,10 @@ class PagoModuleTest(APITestCase):
         )
         self.client.post(
             f'/api/deportistas/{self.novato.id}/pagar/',
-            {'monto': 75, 'mes_correspondiente': mes_pasado2}, format='json'
+            {'monto': 50, 'mes_correspondiente': mes_pasado2}, format='json'
         )
         self.novato.refresh_from_db()
-        self.assertEqual(float(self.novato.ultimo_pago_monto), 75.0)
+        self.assertEqual(float(self.novato.ultimo_pago_monto), 50.0)
         pagos = list(PagoHistorial.objects.filter(Deportista=self.novato).order_by('-fecha_pago'))
         pago_mas_reciente = pagos[0]
         self.client.patch(
@@ -822,15 +833,15 @@ class PagoModuleTest(APITestCase):
         mes2 = str((timezone.now() - timedelta(days=35)).date().replace(day=1))
         self.client.post(
             f'/api/deportistas/{self.novato.id}/pagar/',
-            {'monto': 30, 'metodo_pago': 'efectivo', 'mes_correspondiente': mes1}, format='json'
+            {'monto': 50, 'metodo_pago': 'efectivo', 'mes_correspondiente': mes1}, format='json'
         )
         self.client.post(
             f'/api/deportistas/{self.novato.id}/pagar/',
-            {'monto': 40, 'metodo_pago': 'efectivo', 'mes_correspondiente': mes2}, format='json'
+            {'monto': 50, 'metodo_pago': 'efectivo', 'mes_correspondiente': mes2}, format='json'
         )
         self.novato.refresh_from_db()
         self.assertTrue(self.novato.estado_pago)
-        self.assertEqual(float(self.novato.ultimo_pago_monto), 40.0)
+        self.assertEqual(float(self.novato.ultimo_pago_monto), 50.0)
         pagos = list(PagoHistorial.objects.filter(Deportista=self.novato).order_by('fecha_pago'))
         self.assertEqual(len(pagos), 2)
         r1 = self.client.patch(
@@ -840,7 +851,7 @@ class PagoModuleTest(APITestCase):
         self.assertEqual(r1.status_code, status.HTTP_200_OK)
         self.novato.refresh_from_db()
         self.assertTrue(self.novato.estado_pago)
-        self.assertEqual(float(self.novato.ultimo_pago_monto), 40.0)
+        self.assertEqual(float(self.novato.ultimo_pago_monto), 50.0)
         r2 = self.client.patch(
             f'/api/pagos/{pagos[1].id}/anular/',
             {'motivo_anulacion': 'Duplicado'}, format='json'
@@ -1401,3 +1412,512 @@ class LigaCantonalTest(APITestCase):
         }
         response = self.client.post('/api/deportistas/', data)
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+
+
+class IntegridadPagosP0Test(APITestCase):
+    """Correcciones P0 del módulo de pagos: mes dentro de la deuda real,
+    monto = tarifa vigente, historial protegido contra eliminación y
+    revert de novato vía PATCH estándar."""
+
+    def setUp(self):
+        self.admin = Usuario.objects.create_user(
+            username='admin@test.com', email='admin@test.com',
+            password='admin123', rol='admin'
+        )
+        self.client.force_authenticate(user=self.admin)
+        self.club = Club.objects.create(nombre='Club Test', direccion='Dir', activo=True)
+        self.config = ConfigPago.objects.create(monto_mensual=50.00)
+
+    def _novato(self, entrada=None, **kwargs):
+        persona = Persona.objects.create(
+            nombre='Pago', apellido='Integridad',
+            fecha_nacimiento=date(2009, 4, 10)
+        )
+        return Deportista.objects.create(
+            persona=persona, club=self.club, es_novato=True,
+            fecha_entrada_novato=entrada or (timezone.now() - timedelta(days=95)),
+            **kwargs
+        )
+
+    def _nadador(self):
+        persona = Persona.objects.create(
+            nombre='Nad', apellido='Vuelve',
+            fecha_nacimiento=date(2008, 2, 1)
+        )
+        return Deportista.objects.create(
+            persona=persona, club=self.club, es_novato=False,
+            fecha_entrada_novato=None
+        )
+
+    def test_pagar_legacy_mes_fuera_de_deuda_rechaza(self):
+        """Un mes anterior a la entrada como novato NO pertenece a la deuda."""
+        novato = self._novato(entrada=timezone.now())
+        mes_previo = (timezone.localdate() - timedelta(days=35)).replace(day=1).isoformat()
+        resp = self.client.post(
+            f'/api/deportistas/{novato.id}/pagar/',
+            {'monto': 50, 'mes_correspondiente': mes_previo}, format='json'
+        )
+        self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('mes_correspondiente', resp.data)
+
+    def test_pagar_legacy_monto_no_tarifa_rechaza(self):
+        novato = self._novato()
+        mes = (timezone.localdate() - timedelta(days=35)).replace(day=1).isoformat()
+        resp = self.client.post(
+            f'/api/deportistas/{novato.id}/pagar/',
+            {'monto': 75, 'mes_correspondiente': mes}, format='json'
+        )
+        self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('monto', resp.data)
+
+    def test_pagar_legacy_monto_ok_vigente(self):
+        novato = self._novato()
+        mes = (timezone.localdate() - timedelta(days=35)).replace(day=1).isoformat()
+        resp = self.client.post(
+            f'/api/deportistas/{novato.id}/pagar/',
+            {'monto': 50, 'mes_correspondiente': mes}, format='json'
+        )
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.assertTrue(resp.data['success'])
+
+    def test_pagos_unified_mes_futuro_rechaza(self):
+        novato = self._novato()
+        mes_futuro = (timezone.localdate().replace(day=1) + timedelta(days=32)).replace(day=1).isoformat()
+        resp = self.client.post('/api/pagos/', {
+            'Deportista': novato.id,
+            'monto': 50,
+            'mes_correspondiente': mes_futuro,
+            'metodo_pago': 'efectivo',
+        }, format='json')
+        self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('mes_correspondiente', resp.data)
+
+    def test_pagos_unified_monto_no_tarifa_rechaza(self):
+        novato = self._novato()
+        mes = (timezone.localdate() - timedelta(days=35)).replace(day=1).isoformat()
+        resp = self.client.post('/api/pagos/', {
+            'Deportista': novato.id,
+            'monto': 80,
+            'mes_correspondiente': mes,
+            'metodo_pago': 'efectivo',
+        }, format='json')
+        self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('monto', resp.data)
+
+    def test_pagos_unified_mes_fuera_de_deuda_rechaza(self):
+        novato = self._novato(entrada=timezone.now())
+        mes_previo = (timezone.localdate() - timedelta(days=35)).replace(day=1).isoformat()
+        resp = self.client.post('/api/pagos/', {
+            'Deportista': novato.id,
+            'monto': 50,
+            'mes_correspondiente': mes_previo,
+            'metodo_pago': 'efectivo',
+        }, format='json')
+        self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('mes_correspondiente', resp.data)
+
+    def test_pagos_unified_monto_ok(self):
+        novato = self._novato()
+        mes = (timezone.localdate() - timedelta(days=35)).replace(day=1).isoformat()
+        resp = self.client.post('/api/pagos/', {
+            'Deportista': novato.id,
+            'monto': 50,
+            'mes_correspondiente': mes,
+            'metodo_pago': 'efectivo',
+        }, format='json')
+        self.assertEqual(resp.status_code, status.HTTP_201_CREATED)
+
+    def test_eliminar_deportista_con_pagos_protegido(self):
+        novato = self._novato()
+        PagoHistorial.objects.create(
+            Deportista=novato, monto=50, usuario=self.admin,
+            mes_correspondiente=timezone.localdate().replace(day=1)
+        )
+        resp = self.client.delete(f'/api/deportistas/{novato.id}/')
+        self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertTrue(Deportista.objects.filter(pk=novato.id).exists())
+        self.assertEqual(PagoHistorial.objects.count(), 1)
+
+    def test_eliminar_deportista_sin_pagos_ok(self):
+        novato = self._novato()
+        resp = self.client.delete(f'/api/deportistas/{novato.id}/')
+        self.assertEqual(resp.status_code, status.HTTP_204_NO_CONTENT)
+        self.assertFalse(Deportista.objects.filter(pk=novato.id).exists())
+
+    def test_revert_nadador_a_novato_via_patch_reinicia_deuda(self):
+        """Bug original: PATCH es_novato=True dejaba fecha_entrada_novato=None y
+        calculaba una deuda retroactiva enorme desde fecha_inicio_entrenamiento."""
+        nadador = self._nadador()
+        resp = self.client.patch(
+            f'/api/deportistas/{nadador.id}/',
+            {'es_novato': True}, format='json'
+        )
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        nadador.refresh_from_db()
+        self.assertTrue(nadador.es_novato)
+        self.assertIsNotNone(nadador.fecha_entrada_novato)
+        self.assertEqual(
+            timezone.localtime(nadador.fecha_entrada_novato).date(),
+            timezone.localdate()
+        )
+
+        detail = self.client.get(f'/api/deportistas/{nadador.id}/')
+        mes_actual = timezone.localdate().replace(day=1).isoformat()
+        self.assertEqual(detail.data['meses_adeudados'], [mes_actual])
+
+        resp = self.client.patch(
+            f'/api/deportistas/{nadador.id}/',
+            {'es_novato': False}, format='json'
+        )
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        nadador.refresh_from_db()
+        self.assertFalse(nadador.es_novato)
+        self.assertIsNone(nadador.fecha_entrada_novato)
+
+
+
+class AuditoriaAnulacionTest(APITestCase):
+    """P1-1: anular un pago registra quién lo hizo y cuándo."""
+
+    def setUp(self):
+        self.admin = Usuario.objects.create_user(
+            username='admin@test.com', email='admin@test.com',
+            password='admin123', rol='admin',
+            first_name='Admin', last_name='Anula'
+        )
+        self.client.force_authenticate(user=self.admin)
+        self.club = Club.objects.create(nombre='Club Test', direccion='Dir', activo=True)
+        self.config = ConfigPago.objects.create(monto_mensual=50.00)
+        persona = Persona.objects.create(
+            nombre='Carlos', apellido='Auditoria',
+            fecha_nacimiento=date(2009, 3, 15)
+        )
+        self.novato = Deportista.objects.create(
+            persona=persona, club=self.club,
+            es_novato=True, fecha_entrada_novato=timezone.now() - timedelta(days=95)
+        )
+
+    def test_anular_registra_quien_y_cuando(self):
+        mes = (timezone.localdate() - timedelta(days=35)).replace(day=1).isoformat()
+        self.client.post(
+            f'/api/deportistas/{self.novato.id}/pagar/',
+            {'monto': 50, 'mes_correspondiente': mes}, format='json'
+        )
+        pago = PagoHistorial.objects.first()
+        resp = self.client.patch(
+            f'/api/pagos/{pago.id}/anular/',
+            {'motivo_anulacion': 'Error de registro'}, format='json'
+        )
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        pago.refresh_from_db()
+        self.assertTrue(pago.anulado)
+        self.assertEqual(pago.anulado_por, self.admin)
+        self.assertIsNotNone(pago.fecha_anulacion)
+
+    def test_historial_muestra_anulado_por_y_fecha(self):
+        mes = (timezone.localdate() - timedelta(days=35)).replace(day=1).isoformat()
+        self.client.post(
+            f'/api/deportistas/{self.novato.id}/pagar/',
+            {'monto': 50, 'mes_correspondiente': mes}, format='json'
+        )
+        pago = PagoHistorial.objects.first()
+        self.client.patch(
+            f'/api/pagos/{pago.id}/anular/',
+            {'motivo_anulacion': 'Duplicado'}, format='json'
+        )
+        resp = self.client.get(
+            f'/api/pagos/por_deportista/?deportista_id={self.novato.id}'
+        )
+        item = resp.data[0]
+        self.assertTrue(item['anulado'])
+        self.assertEqual(item['anulado_por'], self.admin.id)
+        self.assertEqual(item['anulado_por_nombre'], 'Admin Anula')
+        self.assertIsNotNone(item['fecha_anulacion'])
+        self.assertEqual(item['motivo_anulacion'], 'Duplicado')
+
+    def test_sin_anular_los_campos_estan_vacios(self):
+        mes = (timezone.localdate() - timedelta(days=35)).replace(day=1).isoformat()
+        self.client.post(
+            f'/api/deportistas/{self.novato.id}/pagar/',
+            {'monto': 50, 'mes_correspondiente': mes}, format='json'
+        )
+        resp = self.client.get(
+            f'/api/pagos/por_deportista/?deportista_id={self.novato.id}'
+        )
+        item = resp.data[0]
+        self.assertFalse(item['anulado'])
+        self.assertIsNone(item['anulado_por'])
+        self.assertIsNone(item['anulado_por_nombre'])
+        self.assertIsNone(item['fecha_anulacion'])
+
+
+
+class CobranzaEndpointTest(APITestCase):
+    """P1-2: endpoint de cobranza con deuda real, cartera total y paginación."""
+
+    def setUp(self):
+        self.admin = Usuario.objects.create_user(
+            username='admin@test.com', email='admin@test.com',
+            password='admin123', rol='admin'
+        )
+        self.profesor = Usuario.objects.create_user(
+            username='prof@test.com', email='prof@test.com',
+            password='prof123', rol='profesor'
+        )
+        self.client.force_authenticate(user=self.admin)
+        self.club = Club.objects.create(nombre='Club Test', direccion='Dir', activo=True)
+        self.config = ConfigPago.objects.create(monto_mensual=50.00)
+
+    def _mes_actual(self):
+        """Primer día del mes en curso (lo que usa /api/pagos/cobranza/)."""
+        return timezone.localdate().replace(day=1)
+
+    def _mes(self, meses_atras):
+        """Primer día del mes que está `meses_atras` meses antes del mes actual.
+
+        Todo se ancla a meses, no a días: los fixtures dan el mismo resultado
+        sin importar el día del mes en que se corran los tests.
+        """
+        actual = self._mes_actual()
+        total = actual.year * 12 + (actual.month - 1) - meses_atras
+        return date(total // 12, total % 12 + 1, 1)
+
+    def _novato(self, meses_entrada=3):
+        """Novato que entró el día 15 del mes de hace `meses_entrada` meses."""
+        persona = Persona.objects.create(
+            nombre='Cobra', apellido='Test',
+            fecha_nacimiento=date(2009, 4, 10)
+        )
+        entrada = timezone.make_aware(datetime.combine(self._mes(meses_entrada), time(12, 0)))
+        return Deportista.objects.create(
+            persona=persona, club=self.club, es_novato=True,
+            fecha_entrada_novato=entrada
+        )
+
+    def _nadador(self):
+        persona = Persona.objects.create(
+            nombre='Nad', apellido='Cobranza',
+            fecha_nacimiento=date(2008, 2, 1)
+        )
+        return Deportista.objects.create(
+            persona=persona, club=self.club, es_novato=False,
+            fecha_entrada_novato=None
+        )
+
+    def _pagar(self, deportista, meses_atras):
+        """Registra el pago del mes que está `meses_atras` meses antes del actual."""
+        PagoHistorial.objects.create(
+            Deportista=deportista, monto=50, usuario=self.admin,
+            mes_correspondiente=self._mes(meses_atras)
+        )
+
+    def _pagar_todo(self, deportista, meses_entrada=3):
+        """Paga todos los meses adeudados de un novato entrado hace
+        `meses_entrada` meses (mes de entrada + intermedios + mes actual)."""
+        for atras in range(meses_entrada, -1, -1):
+            self._pagar(deportista, atras)
+
+    def test_cobranza_solo_incluye_morosos_con_deuda_real(self):
+        """Un novato al día y un nadador NO aparecen; solo quien debe."""
+        moroso = self._novato()               # 3 meses de entrada → debe 4 meses
+        al_dia = self._novato()
+        self._pagar_todo(al_dia)             # pagan los 4 → queda al día
+        self._nadador()
+
+        resp = self.client.get('/api/pagos/cobranza/')
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(resp.data['count'], 1)
+        item = resp.data['results'][0]
+        self.assertEqual(item['id'], moroso.id)
+        self.assertEqual(item['meses_adeudados_count'], 4)
+        self.assertTrue(item['debe_mes_actual'])
+        self.assertEqual(item['monto_total'], '200.00')
+        self.assertEqual(
+            item['meses_adeudados'],
+            [str(self._mes(a)) for a in (3, 2, 1, 0)],
+        )
+
+    def test_deuda_congelada_de_promovido_nunca_aparece_en_cobranza(self):
+        """Caso crítico pedido: un deportista fue novato, acumuló varios meses
+        de deuda SIN PAGAR y luego fue promovido a nadador (su deuda queda
+        'congelada' en el historial). NO debe aparecer en /api/pagos/cobranza/
+        ni en el top-5 del Dashboard, sin importar cuántos meses congele."""
+        # 1) Deuda congelada total: fue novato desde hace 13 meses y nunca
+        #    pagó nada.
+        congelada_total = self._novato(meses_entrada=13)
+        # 2) Deuda congelada parcial: pagó solo un par de meses viejos y luego
+        #    dejó de pagar.
+        congelada_parcial = self._novato(meses_entrada=13)
+        self._pagar(congelada_parcial, 13)
+        self._pagar(congelada_parcial, 12)
+        # 3) Un moroso real que SÍ sigue siendo novato (debe 4 meses).
+        moroso = self._novato()
+
+        # Mientras eran novatos acumularon deuda real (meses impagos > 0).
+        for d in (congelada_total, congelada_parcial):
+            antes = self.client.get(f'/api/deportistas/{d.id}/meses_adeudados/')
+            self.assertGreater(antes.data['total'], 0)
+
+        # Promover a nadador por el endpoint real (solo admin).
+        for d in (congelada_total, congelada_parcial):
+            resp = self.client.patch(
+                f'/api/deportistas/{d.id}/novato/',
+                {'action': 'promover'}, format='json'
+            )
+            self.assertEqual(resp.status_code, status.HTTP_200_OK)
+            d.refresh_from_db()
+            self.assertFalse(d.es_novato)
+            self.assertIsNone(d.fecha_entrada_novato)
+
+        # La deuda quedó congelada: ya no cuenta meses adeudados, pero los
+        # pagos que SÍ registró mientras era novato siguen en su historial.
+        self.assertTrue(
+            PagoHistorial.objects.filter(Deportista=congelada_parcial).exists()
+        )
+        for d in (congelada_total, congelada_parcial):
+            r = self.client.get(f'/api/deportistas/{d.id}/meses_adeudados/')
+            self.assertEqual(r.data['total'], 0)
+
+        # La cobranza SOLO ve al moroso real: los promovidos no aparecen
+        # ni inflan cartera/morosos_actual, pese a tener meses congelados.
+        resp = self.client.get('/api/pagos/cobranza/')
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(resp.data['count'], 1)
+        ids = {i['id'] for i in resp.data['results']}
+        self.assertNotIn(congelada_total.id, ids)
+        self.assertNotIn(congelada_parcial.id, ids)
+        self.assertIn(moroso.id, ids)
+        self.assertEqual(resp.data['morosos_actual'], 1)
+        # Único moroso: 4 meses impagos × 50.00
+        self.assertEqual(resp.data['results'][0]['meses_adeudados_count'], 4)
+        self.assertEqual(resp.data['cartera_total'], '200.00')
+
+        # El top-5 del Dashboard se pinta desde cobranza.results (página 1),
+        # así que lo mismo garantiza que los promovidos nunca llegan a la
+        # tarjeta, incluso con la deuda congelada más grande.
+        self.assertEqual(len(resp.data['results']), 1)
+        self.assertEqual(resp.data['results'][0]['id'], moroso.id)
+
+    def test_cobranza_requiere_admin(self):
+        self.client.force_authenticate(user=self.profesor)
+        resp = self.client.get('/api/pagos/cobranza/')
+        self.assertEqual(resp.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_cobranza_con_mas_de_20_deportistas_contabiliza_todos(self):
+        """El bug de la cartera invisible: con >20 morosos, los que están fuera
+        de la página 1 deben seguir contando en count/cartera/morosos_actual."""
+        total = 25
+        ids = [self._novato().id for _ in range(total)]
+
+        resp = self.client.get('/api/pagos/cobranza/')
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(resp.data['count'], total)
+        self.assertEqual(len(resp.data['results']), 20)
+        self.assertEqual(resp.data['cartera_total'], '5000.00')
+        self.assertEqual(resp.data['morosos_actual'], total)
+
+        resp_p2 = self.client.get('/api/pagos/cobranza/?page=2')
+        self.assertEqual(resp_p2.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(resp_p2.data['results']), 5)
+
+        paginas = set()
+        for item in resp.data['results']:
+            paginas.add(item['id'])
+        for item in resp_p2.data['results']:
+            paginas.add(item['id'])
+        self.assertEqual(len(paginas), total)
+        self.assertTrue(set(ids).issubset(paginas))
+
+    def test_cobranza_sin_n_plus_1_con_mas_de_20_morosos(self):
+        """El endpoint no dispara una query por deportista: con 25 morosos
+        el número total de queries es constante (config + deportistas +
+        pagos con un solo Prefetch + paginación sin DB)."""
+        for _ in range(25):
+            self._novato()
+        with CaptureQueriesContext(connection) as ctx:
+            resp = self.client.get('/api/pagos/cobranza/')
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(resp.data['count'], 25)
+        self.assertLessEqual(len(ctx.captured_queries), 3)
+
+    def test_cobranza_expone_dia_limite_pagos(self):
+        self.config.dia_limite_pagos = 15
+        self.config.save()
+        self._novato()
+        resp = self.client.get('/api/pagos/cobranza/')
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(resp.data['dia_limite_pagos'], 15)
+        self.assertEqual(resp.data['mes_actual'], timezone.localdate().replace(day=1).isoformat())
+
+    def test_cobranza_cartera_refleja_deuda_real(self):
+        """Un moroso con 2 meses adeudados aporta 2×tarifa a la cartera."""
+        self._novato(meses_entrada=2)         # sin pagos → debe 3 meses
+        moroso_2m = self._novato(meses_entrada=2)
+        self._pagar(moroso_2m, 2)              # paga el mes más viejo → 2 meses
+
+        resp = self.client.get('/api/pagos/cobranza/')
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(resp.data['count'], 2)
+        items = {i['id']: i for i in resp.data['results']}
+        self.assertEqual(items[moroso_2m.id]['meses_adeudados_count'], 2)
+        self.assertEqual(items[moroso_2m.id]['monto_total'], '100.00')
+        self.assertEqual(resp.data['cartera_total'], '250.00')
+
+    def test_cobranza_mes_viejo_pagado_no_aporta(self):
+        """Pagar solo un mes viejo no quita la deuda actual, pero SÍ reduce
+        la cartera frente a quien no ha pagado nada."""
+        sin_pagos = self._novato()               # entrada hace 3 meses → debe 4
+        pago_viejo = self._novato()
+        self._pagar(pago_viejo, 3)              # paga el mes de entrada → 3
+
+        resp = self.client.get('/api/pagos/cobranza/')
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        items = {i['id']: i for i in resp.data['results']}
+        self.assertEqual(items[sin_pagos.id]['meses_adeudados_count'], 4)
+        self.assertEqual(items[sin_pagos.id]['monto_total'], '200.00')
+        self.assertEqual(items[pago_viejo.id]['meses_adeudados_count'], 3)
+        self.assertEqual(items[pago_viejo.id]['monto_total'], '150.00')
+
+
+
+class ConfigPagoDiaLimiteTest(APITestCase):
+    """P1-3: dia_limite_pagos configurable entre 1 y 28."""
+
+    def setUp(self):
+        self.admin = Usuario.objects.create_user(
+            username='admin@test.com', email='admin@test.com',
+            password='admin123', rol='admin', is_staff=True
+        )
+        self.client.force_authenticate(user=self.admin)
+        self.config = ConfigPago.objects.create(monto_mensual=50.00)
+
+    def test_admin_puede_configurar_dia_limite(self):
+        resp = self.client.patch('/api/config-pago/config/', {'dia_limite_pagos': 15}, format='json')
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.config.refresh_from_db()
+        self.assertEqual(self.config.dia_limite_pagos, 15)
+
+    def test_dia_limite_default_10(self):
+        self.config.refresh_from_db()
+        self.assertEqual(self.config.dia_limite_pagos, 10)
+
+    def test_dia_limite_fuera_de_rango_rechazado(self):
+        for valor in [0, 29, 100]:
+            resp = self.client.patch('/api/config-pago/config/', {'dia_limite_pagos': valor}, format='json')
+            self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST, f'día {valor} debió rechazarse')
+        self.config.refresh_from_db()
+        self.assertEqual(self.config.dia_limite_pagos, 10)
+
+    def test_cobranza_usa_dia_limite_configurado(self):
+        self.config.dia_limite_pagos = 20
+        self.config.save()
+        persona = Persona.objects.create(nombre='Cobra', apellido='Limite', fecha_nacimiento=date(2009, 1, 1))
+        Deportista.objects.create(
+            persona=persona, es_novato=True,
+            fecha_entrada_novato=timezone.now() - timedelta(days=95)
+        )
+        resp = self.client.get('/api/pagos/cobranza/')
+        self.assertEqual(resp.data['dia_limite_pagos'], 20)
+
+
+

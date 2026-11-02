@@ -7,7 +7,7 @@ import { downloadCSV } from '../utils/csv';
 import { Icon } from '../components/ui/Icon';
 import { Modal } from '../components/ui/Modal';
 import { CardSkeleton, TableSkeleton } from '../components/ui/Skeleton';
-import type { PagoNovatoResponse, ConfigPago, PagoHistorial } from '../types';
+import type { PagoNovatoResponse, ConfigPago, PagoHistorial, CobranzaResponse } from '../types';
 
 interface PagoModalState {
   show: boolean;
@@ -55,6 +55,12 @@ export function PagosPage() {
     queryFn: () => deportivoService.getAll({}).then((r) => r.data),
   });
 
+  const { data: cobranza } = useQuery({
+    queryKey: ['cobranza'],
+    queryFn: () => pagoHistorialService.cobranza().then((r) => r.data as CobranzaResponse),
+    enabled: isAdmin,
+  });
+
   const { data: config } = useQuery({
     queryKey: ['config-pago'],
     queryFn: () => configPagoService.get().then((r) => r.data as ConfigPago),
@@ -73,6 +79,7 @@ export function PagosPage() {
 
   const results = response && 'results' in response ? response.results : (Array.isArray(response) ? response : []);
   const deportistas = (results || []) as PagoNovatoResponse[];
+  const totalDeportistas = response && 'count' in response ? response.count : deportistas.length;
 
   const registrarPagoMutation = useMutation({
     mutationFn: (data: { id: number; monto: number; mes_correspondiente: string; metodo: string; notas: string; numeroComprobante: string; comprobanteImagen: File | null }) =>
@@ -86,6 +93,7 @@ export function PagosPage() {
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['deportistas-pagos'] });
+      queryClient.invalidateQueries({ queryKey: ['cobranza'] });
       addToast('Pago registrado correctamente', 'success');
       setPagoModal(initialPagoModal);
     },
@@ -98,6 +106,7 @@ export function PagosPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['historial-pagos'] });
       queryClient.invalidateQueries({ queryKey: ['deportistas-pagos'] });
+      queryClient.invalidateQueries({ queryKey: ['cobranza'] });
       addToast('Pago anulado correctamente', 'success');
     },
     onError: () => addToast('Error al anular el pago', 'error'),
@@ -123,11 +132,21 @@ export function PagosPage() {
     `${d.nombre} ${d.apellido}`.toLowerCase().includes(search.toLowerCase())
   );
 
-  const stats = {
-    total: deportistas.length,
-    pagados: deportistas.filter((d) => !d.es_novato || d.meses_adeudados_count === 0).length,
-    morosos: deportistas.filter((d) => d.es_novato && d.meses_adeudados_count > 0).length,
-  };
+  const morososPagina1 = deportistas.filter((d) => d.es_novato && d.meses_adeudados_count > 0).length;
+  const stats =
+    isAdmin && cobranza
+      ? {
+          total: totalDeportistas,
+          pagados: Math.max(totalDeportistas - cobranza.count, 0),
+          morosos: cobranza.count,
+          cartera: `$${Number(cobranza.cartera_total).toLocaleString()}`,
+        }
+      : {
+          total: totalDeportistas,
+          pagados: deportistas.filter((d) => !d.es_novato || d.meses_adeudados_count === 0).length,
+          morosos: morososPagina1,
+          cartera: null as string | null,
+        };
 
   if (isLoading) {
     return (
@@ -156,10 +175,11 @@ export function PagosPage() {
         </button>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div className={`grid grid-cols-1 ${stats.cartera !== null ? 'sm:grid-cols-4' : 'sm:grid-cols-3'} gap-4`}>
         <StatCard label="Total Deportistas" value={stats.total} />
         <StatCard label="Pagados" value={stats.pagados} color="green" />
         <StatCard label="Morosos" value={stats.morosos} color="red" />
+        {stats.cartera !== null && <StatCard label="Cartera Total" value={stats.cartera} color="blue" />}
       </div>
 
       {resumen && (
@@ -284,13 +304,13 @@ export function PagosPage() {
                         onClick={() =>
                           setPagoModal({
                             show: true, id: d.id, nombre: `${d.nombre} ${d.apellido}`,
-                            monto: config?.monto_mensual || 0,
+                            monto: Number(config?.monto_mensual) || 0,
                             mesCorrespondiente: d.meses_adeudados[0],
                             metodo: 'efectivo',
                             numeroComprobante: '', comprobanteImagen: null,
                           })
                         }
-                        disabled={registrarPagoMutation.isPending}
+                        disabled={registrarPagoMutation.isPending || !config}
                         className="flex items-center gap-1.5 px-3 py-2 bg-blue-600 text-white rounded text-sm hover:bg-blue-700 disabled:opacity-50 transition-colors"
                       >
                         <Icon name="money" className="w-4 h-4" />
@@ -349,13 +369,13 @@ export function PagosPage() {
                     onClick={() =>
                       setPagoModal({
                         show: true, id: d.id, nombre: `${d.nombre} ${d.apellido}`,
-                        monto: config?.monto_mensual || 0,
+                        monto: Number(config?.monto_mensual) || 0,
                         mesCorrespondiente: d.meses_adeudados[0],
                         metodo: 'efectivo',
                         numeroComprobante: '', comprobanteImagen: null,
                       })
                     }
-                    disabled={registrarPagoMutation.isPending}
+                    disabled={registrarPagoMutation.isPending || !config}
                     className="flex items-center gap-1.5 px-3 py-2 bg-blue-600 text-white rounded text-sm hover:bg-blue-700 disabled:opacity-50 transition-colors"
                   >
                     <Icon name="money" className="w-4 h-4" />
@@ -426,8 +446,13 @@ export function PagosPage() {
                     {p.notas && (
                       <p className="text-sm text-slate-500">{p.notas}</p>
                     )}
-                    {p.anulado && p.motivo_anulacion && (
+                    {p.anulado && (
                       <p className="text-sm text-red-600 font-medium">Motivo anulación: {p.motivo_anulacion}</p>
+                    )}
+                    {p.anulado && (
+                      <p className="text-xs text-red-400 font-medium">
+                        Anulado por {p.anulado_por_nombre || '—'} el {p.fecha_anulacion ? new Date(p.fecha_anulacion).toLocaleString() : '—'}
+                      </p>
                     )}
                   </div>
                   <div className="flex items-start gap-2 shrink-0 ml-4">
@@ -494,6 +519,11 @@ export function PagosPage() {
               onChange={(e) => setPagoModal({ ...pagoModal, monto: parseFloat(e.target.value) || 0 })}
               className="w-full p-3 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
+            {config && pagoModal.monto > 0 && Math.abs(pagoModal.monto - Number(config.monto_mensual)) > 0.004 && (
+              <p className="text-xs text-amber-600 mt-1">
+                La mensualidad vigente es de $ {config.monto_mensual}. El monto debe coincidir exactamente.
+              </p>
+            )}
           </div>
 
           <div>
@@ -610,7 +640,7 @@ export function PagosPage() {
                 comprobanteImagen: pagoModal.comprobanteImagen,
               })
             }
-            disabled={registrarPagoMutation.isPending || pagoModal.monto <= 0 || !pagoModal.mesCorrespondiente}
+            disabled={registrarPagoMutation.isPending || pagoModal.monto <= 0 || !pagoModal.mesCorrespondiente || (config ? Math.abs(pagoModal.monto - Number(config.monto_mensual)) > 0.004 : true)}
             className="flex-1 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 transition-colors"
           >
             {registrarPagoMutation.isPending ? 'Procesando...' : 'Confirmar Pago'}
@@ -621,11 +651,12 @@ export function PagosPage() {
   );
 }
 
-function StatCard({ label, value, color = 'slate' }: { label: string; value: number; color?: string }) {
+function StatCard({ label, value, color = 'slate' }: { label: string; value: number | string; color?: string }) {
   const colorClasses: Record<string, string> = {
     slate: 'text-slate-800',
     green: 'text-green-600',
     red: 'text-red-600',
+    blue: 'text-blue-600',
   };
   return (
     <div className="bg-white p-4 rounded-lg shadow-sm border border-slate-200 text-center">

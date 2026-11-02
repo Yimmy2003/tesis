@@ -1,6 +1,7 @@
 from django.db import models
 from django.contrib.auth.models import AbstractUser
-from datetime import date
+from django.core.validators import MinValueValidator, MaxValueValidator
+from django.utils import timezone
 
 
 class Persona(models.Model):
@@ -67,7 +68,7 @@ class Deportista(models.Model):
         O_NEG = 'O-', 'O-'
 
     persona = models.OneToOneField(Persona, on_delete=models.PROTECT, related_name='deportista')
-    fecha_inicio_entrenamiento = models.DateTimeField(auto_now_add=True)
+    fecha_inicio_entrenamiento = models.DateTimeField(default=timezone.now)
     fecha_entrada_novato = models.DateTimeField(null=True, blank=True)
     es_novato = models.BooleanField(default=True)
     estado_pago = models.BooleanField(default=False)
@@ -116,19 +117,15 @@ class Deportista(models.Model):
         return f"{self.persona.nombre} {self.persona.apellido}"
 
     def pago_al_dia(self):
-        """Novatos: True si ultimo_pago_fecha está dentro de los últimos 30 días.
+        """Novatos: True si el mes actual tiene un pago válido registrado.
         Nadadores: siempre True (no pagan)."""
         if not self.es_novato:
             return True
-        if not self.ultimo_pago_fecha:
-            return False
-        from django.utils import timezone
-        from datetime import timedelta
-        return (timezone.now() - self.ultimo_pago_fecha) <= timedelta(days=30)
+        mes_actual = timezone.localdate().replace(day=1)
+        return mes_actual in self.meses_pagados()
 
     def meses_pagados(self):
         """Retorna el set de fechas (día 1) de meses con pago válido (no anulado)."""
-        from datetime import date
         return set(
             self.pagos.filter(anulado=False).values_list('mes_correspondiente', flat=True)
         )
@@ -138,13 +135,11 @@ class Deportista(models.Model):
         Solo aplica a novatos. Nadadores retornan lista vacía."""
         if not self.es_novato:
             return []
-        from datetime import date
-        from django.utils import timezone
         fecha_ref = self.fecha_entrada_novato or self.fecha_inicio_entrenamiento
         if hasattr(fecha_ref, 'date'):
-            fecha_ref = fecha_ref.date()
+            fecha_ref = timezone.localtime(fecha_ref).date()
         inicio = fecha_ref.replace(day=1)
-        hoy = timezone.now().date().replace(day=1)
+        hoy = timezone.localdate().replace(day=1)
         meses_esperados = []
         actual = inicio
         while actual <= hoy:
@@ -206,6 +201,7 @@ class Tiempo(models.Model):
 
 class ConfigPago(models.Model):
     monto_mensual = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    dia_limite_pagos = models.PositiveSmallIntegerField(default=10, validators=[MinValueValidator(1), MaxValueValidator(28)])
 
     class Meta:
         constraints = [
@@ -234,11 +230,10 @@ class PagoHistorial(models.Model):
         EFECTIVO = 'efectivo', 'Efectivo'
         TRANSFERENCIA = 'transferencia', 'Transferencia'
 
-    Deportista = models.ForeignKey(Deportista, on_delete=models.CASCADE, related_name='pagos')
+    Deportista = models.ForeignKey(Deportista, on_delete=models.PROTECT, related_name='pagos')
     monto = models.DecimalField(max_digits=10, decimal_places=2)
     fecha_pago = models.DateTimeField(auto_now_add=True)
     mes_correspondiente = models.DateField(
-        null=True, blank=True,
         help_text="Mes que cubre este pago. Día siempre es 1."
     )
     metodo_pago = models.CharField(max_length=20, choices=MetodoPago.choices, default=MetodoPago.EFECTIVO)
@@ -248,6 +243,11 @@ class PagoHistorial(models.Model):
     comprobante_imagen = models.ImageField(upload_to='comprobantes/', blank=True, null=True)
     anulado = models.BooleanField(default=False)
     motivo_anulacion = models.TextField(blank=True, default='')
+    anulado_por = models.ForeignKey(
+        Usuario, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='pagos_anulados'
+    )
+    fecha_anulacion = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ['-fecha_pago']

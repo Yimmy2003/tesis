@@ -81,6 +81,7 @@ export interface Tiempo {
 export interface ConfigPago {
   id: number;
   monto_mensual: number;
+  dia_limite_pagos?: number;
 }
 
 export interface PagoNovato {
@@ -143,6 +144,35 @@ export interface PagoHistorial {
   comprobante_imagen: string | null;
   anulado: boolean;
   motivo_anulacion: string;
+  anulado_por: number | null;
+  anulado_por_nombre: string | null;
+  fecha_anulacion: string | null;
+}
+
+export interface CobranzaItem {
+  id: number;
+  nombre: string;
+  apellido: string;
+  tiempo_en_novato: string | null;
+  fecha_entrada_novato: string | null;
+  meses_adeudados: string[];
+  meses_adeudados_count: number;
+  debe_mes_actual: boolean;
+  monto_total: string;
+}
+
+export interface CobranzaResponse {
+  count: number;
+  next: string | null;
+  previous: string | null;
+  results: CobranzaItem[];
+  cartera_total: string;
+  morosos_actual: number;
+  mes_actual: string;
+  tarifa_mensual: string;
+  dia_limite_pagos: number;
+}
+
 }
 
 export interface Asistencia {

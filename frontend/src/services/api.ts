@@ -1,5 +1,5 @@
 import axios from 'axios';
-import type { LoginResponse, Usuario, Deportista, Representante, Tiempo, ConfigPago, PagoNovato, PagoHistorial, Club, Asistencia, AsistenciaEstadisticas, AsistenciaHistorialDia, AsistenciaResumenSemanal, Socio, Competencia, ParticipacionCompetencia } from '../types';
+import type { LoginResponse, Usuario, Deportista, Representante, Tiempo, ConfigPago, PagoNovato, PagoHistorial, CobranzaResponse, Club, Asistencia, AsistenciaEstadisticas, AsistenciaHistorialDia, AsistenciaResumenSemanal, Socio, Competencia, ParticipacionCompetencia } from '../types';
 
 const api = axios.create({
   baseURL: '/api',
@@ -165,7 +165,7 @@ export const tiempoService = {
 
 export const configPagoService = {
   get: () => api.get<ConfigPago>('/config-pago/config/'),
-  update: (data: { monto_mensual: number }) =>
+  update: (data: { monto_mensual: number; dia_limite_pagos?: number }) =>
     api.patch<ConfigPago>('/config-pago/config/', data),
 };
 
@@ -185,6 +185,8 @@ export const pagoHistorialService = {
     }>('/pagos/resumen_financiero/'),
   anular: (id: number, motivo_anulacion: string) =>
     api.patch<PagoHistorial>(`/pagos/${id}/anular/`, { motivo_anulacion }),
+  cobranza: () =>
+    api.get<CobranzaResponse>('/pagos/cobranza/'),
 };
 
 export const clubService = {
