@@ -114,6 +114,51 @@ class APIAuthTest(APITestCase):
         })
         self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
 
+    def test_login_email_case_insensitive(self):
+        response = self.client.post('/api/auth/login/', {
+            'email': 'ADMIN@TEST.COM',
+            'password': 'admin123'
+        })
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+
+class UsuarioEmailUnicoTest(APITestCase):
+    def setUp(self):
+        self.admin = Usuario.objects.create_user(
+            username='admin@test.com',
+            email='admin@test.com',
+            password='admin123',
+            rol='admin'
+        )
+        self.client.force_authenticate(user=self.admin)
+
+    def payload(self, email):
+        return {
+            'email': email,
+            'password': 'password123',
+            'first_name': 'Nuevo',
+            'last_name': 'Usuario',
+            'rol': 'profesor',
+        }
+
+    def test_crear_usuario_email_duplicado(self):
+        response = self.client.post('/api/usuarios/', self.payload('admin@test.com'))
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('email', response.data)
+
+    def test_crear_usuario_email_duplicado_case_insensitive(self):
+        response = self.client.post('/api/usuarios/', self.payload('ADMIN@TEST.COM'))
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('email', response.data)
+
+    def test_login_email_inexistente(self):
+        self.client.force_authenticate(user=None)
+        response = self.client.post('/api/auth/login/', {
+            'email': 'noexiste@test.com',
+            'password': 'password123',
+        })
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+
 
 class DeportistaAPITest(APITestCase):
     def setUp(self):

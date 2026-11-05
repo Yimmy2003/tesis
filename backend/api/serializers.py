@@ -50,7 +50,18 @@ class ClubCreateSerializer(serializers.ModelSerializer):
         return value.strip()
 
 
-class UsuarioSerializer(serializers.ModelSerializer):
+class EmailUnicoMixin:
+    def validate_email(self, value):
+        email = value.strip().lower()
+        duplicados = Usuario.objects.filter(email__iexact=email)
+        if self.instance is not None:
+            duplicados = duplicados.exclude(pk=self.instance.pk)
+        if duplicados.exists():
+            raise serializers.ValidationError("Este email ya está registrado")
+        return email
+
+
+class UsuarioSerializer(EmailUnicoMixin, serializers.ModelSerializer):
     nombre = serializers.CharField(source='first_name', required=False)
     apellido = serializers.CharField(source='last_name', required=False)
     password = serializers.CharField(write_only=True, required=False)
@@ -77,18 +88,12 @@ class UsuarioSerializer(serializers.ModelSerializer):
         return instance
 
 
-class UsuarioCreateSerializer(serializers.ModelSerializer):
+class UsuarioCreateSerializer(EmailUnicoMixin, serializers.ModelSerializer):
     password = serializers.CharField(write_only=True, min_length=8)
 
     class Meta:
         model = Usuario
         fields = ['id', 'email', 'password', 'first_name', 'last_name', 'rol', 'fecha_ingreso']
-
-    def validate_email(self, value):
-        if Usuario.objects.filter(email=value).exists():
-            if self.instance is None or self.instance.email != value:
-                raise serializers.ValidationError("Este email ya está registrado")
-        return value.lower()
 
     def validate_password(self, value):
         if len(value) < 8:

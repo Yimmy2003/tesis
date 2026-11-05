@@ -30,12 +30,11 @@ def login_view(request):
     serializer = LoginSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
     
-    email = serializer.validated_data['email']
+    email = serializer.validated_data['email'].strip()
     password = serializer.validated_data['password']
     
-    try:
-        user = Usuario.objects.get(email=email)
-    except Usuario.DoesNotExist:
+    user = Usuario.objects.filter(email__iexact=email).order_by('pk').first()
+    if user is None:
         return Response({'error': 'Credenciales inválidas'}, status=status.HTTP_401_UNAUTHORIZED)
     
     if not user.check_password(password):

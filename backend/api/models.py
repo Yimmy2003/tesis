@@ -28,6 +28,7 @@ class Usuario(AbstractUser):
         ADMIN = 'admin', 'Administrador'
         PROFESOR = 'profesor', 'Profesor'
 
+    email = models.EmailField(unique=True)
     rol = models.CharField(max_length=20, choices=Rol.choices, default=Rol.PROFESOR)
     fecha_ingreso = models.DateField(null=True, blank=True)
 
