@@ -5,6 +5,8 @@ Django settings for core project.
 from pathlib import Path
 from datetime import timedelta
 import os
+
+from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -12,6 +14,12 @@ load_dotenv()
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 SECRET_KEY = os.getenv('SECRET_KEY')
+if not SECRET_KEY:
+    raise ImproperlyConfigured(
+        'La variable de entorno SECRET_KEY es obligatoria. Genera una con: '
+        'python -c "from django.core.management.utils import get_random_secret_key; '
+        'print(get_random_secret_key())"'
+    )
 
 DEBUG = os.getenv('DEBUG', 'False') == 'True'
 
