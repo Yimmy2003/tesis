@@ -13,6 +13,9 @@ venv/
 # Django media uploads
 media/
 
+# Django collected static files
+staticfiles/
+
 # Respaldos de sesión
 respaldo-sesion-*.json
 
