@@ -1,0 +1,266 @@
+# Despliegue en producción
+
+Guía para ejecutar AquaTrack con Django + Gunicorn detrás de Nginx.
+
+## 1. Requisitos del servidor
+
+- Linux con systemd y Nginx.
+- Python 3.12 o compatible.
+- Node.js y npm para compilar el frontend.
+- Un dominio con certificado TLS (por ejemplo, Let's Encrypt).
+
+Instala las dependencias base en Debian/Ubuntu:
+
+```bash
+sudo apt update
+sudo apt install -y python3-venv python3-pip nginx nodejs npm
+```
+
+## 2. Copiar el proyecto e instalar dependencias
+
+Se asume que el proyecto estará en `/opt/aquatrack`:
+
+```bash
+sudo mkdir -p /opt/aquatrack
+sudo chown -R www-data:www-data /opt/aquatrack
+cd /opt/aquatrack
+
+python3 -m venv backend/.venv
+backend/.venv/bin/pip install --upgrade pip
+backend/.venv/bin/pip install -r backend/requirements.txt
+```
+
+## 3. Configurar variables de entorno
+
+Crea el archivo `backend/.env` a partir de `backend/.env.example`:
+
+```bash
+cp backend/.env.example backend/.env
+chmod 600 backend/.env
+```
+
+Contenido mínimo esperado, usando valores reales:
+
+```dotenv
+SECRET_KEY=valor-generado-con-django
+DEBUG=False
+ALLOWED_HOSTS=tudominio.com,www.tudominio.com
+CORS_ALLOWED_ORIGINS=https://tudominio.com,https://www.tudominio.com
+CSRF_TRUSTED_ORIGINS=https://tudominio.com,https://www.tudominio.com
+SECURE_HSTS_SECONDS=3600
+```
+
+Genera `SECRET_KEY` sin reutilizar valores de ejemplo:
+
+```bash
+cd /opt/aquatrack/backend
+.venv/bin/python -c "from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())"
+```
+
+Notas:
+
+- `ALLOWED_HOSTS` se escribe sin esquema (`tudominio.com`, `www.tudominio.com`).
+- `CORS_ALLOWED_ORIGINS` y `CSRF_TRUSTED_ORIGINS` se escriben con esquema (`https://...`).
+- Con `DEBUG=False`, `CORS_ALLOW_ALL_ORIGINS` queda desactivado automáticamente.
+- No subas `backend/.env` al repositorio.
+
+## 4. Preparar la base de datos y archivos estáticos
+
+La configuración incluida usa SQLite. Si vas a usar MySQL, adapta primero el bloque `DATABASES` de `backend/core/settings.py`.
+
+```bash
+cd /opt/aquatrack/backend
+sudo -u www-data .venv/bin/python manage.py migrate
+sudo -u www-data .venv/bin/python manage.py collectstatic --noinput
+```
+
+Crea el administrador inicial:
+
+```bash
+cd /opt/aquatrack/backend
+sudo -u www-data env \
+  ADMIN_PASSWORD='una-contraseña-segura' \
+  ADMIN_EMAIL='admin@tudominio.com' \
+  .venv/bin/python manage.py create_admin
+```
+
+Verifica la configuración de producción:
+
+```bash
+cd /opt/aquatrack/backend
+sudo -u www-data .venv/bin/python manage.py check --deploy
+```
+
+## 5. Compilar el frontend
+
+```bash
+cd /opt/aquatrack/frontend
+npm ci
+npm run build
+```
+
+El resultado queda en `frontend/dist`. Nginx lo usará como raíz del sitio y aplicará fallback a `index.html` para las rutas de React Router.
+
+## 6. Servicio systemd con Gunicorn
+
+Crea `/etc/systemd/system/aquatrack.service`:
+
+```ini
+[Unit]
+Description=AquaTrack (Django + Gunicorn)
+After=network.target
+
+[Service]
+User=www-data
+Group=www-data
+WorkingDirectory=/opt/aquatrack/backend
+EnvironmentFile=/opt/aquatrack/backend/.env
+ExecStart=/opt/aquatrack/backend/.venv/bin/gunicorn core.wsgi:application \
+    --bind unix:/run/aquatrack/gunicorn.sock \
+    --workers 3 \
+    --timeout 120 \
+    --access-logfile - \
+    --error-logfile -
+RuntimeDirectory=aquatrack
+RuntimeDirectoryMode=0750
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+```
+
+Activa el servicio:
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now aquatrack
+sudo systemctl status aquatrack
+```
+
+## 7. Nginx
+
+Ejemplo de `/etc/nginx/sites-available/aquatrack`:
+
+```nginx
+upstream aquatrack_app {
+    server unix:/run/aquatrack/gunicorn.sock;
+}
+
+server {
+    listen 80;
+    server_name tudominio.com www.tudominio.com;
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl http2;
+    server_name tudominio.com www.tudominio.com;
+
+    ssl_certificate     /etc/letsencrypt/live/tudominio.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/tudominio.com/privkey.pem;
+
+    client_max_body_size 20M;
+
+    root /opt/aquatrack/frontend/dist;
+    index index.html;
+
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+
+    location /api/ {
+        proxy_pass http://aquatrack_app;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    location /admin/ {
+        proxy_pass http://aquatrack_app;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    location /static/ {
+        alias /opt/aquatrack/backend/staticfiles/;
+        expires 30d;
+        access_log off;
+    }
+
+    location /media/ {
+        alias /opt/aquatrack/backend/media/;
+        expires 7d;
+        access_log off;
+    }
+}
+```
+
+Activa el sitio:
+
+```bash
+sudo ln -s /etc/nginx/sites-available/aquatrack /etc/nginx/sites-enabled/aquatrack
+sudo nginx -t
+sudo systemctl reload nginx
+```
+
+Asegura que `backend/media` sea escribible por el usuario de Gunicorn:
+
+```bash
+sudo mkdir -p /opt/aquatrack/backend/media
+sudo chown -R www-data:www-data /opt/aquatrack/backend/media
+```
+
+En producción, Django no sirve `MEDIA`: Nginx entrega `/media/` directamente. Django solo agrega la ruta de media cuando `DEBUG=True`.
+
+## 8. Por qué se usa SECURE_PROXY_SSL_HEADER
+
+Nginx termina TLS en el puerto 443 y reenvía la solicitud a Gunicorn por HTTP a través del socket Unix. Para Django, la conexión interna parece HTTP aunque el usuario esté navegando por HTTPS.
+
+Con `SECURE_SSL_REDIRECT=True` y sin indicar el protocolo original, Django intentaría redirigir todas las solicitudes a HTTPS, incluidas las que ya llegaron por HTTPS, provocando un bucle de redirecciones.
+
+La configuración:
+
+```python
+SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+```
+
+indica a Django que confíe en `X-Forwarded-Proto` para saber si la solicitud original fue HTTPS. Por eso Nginx debe enviar:
+
+```nginx
+proxy_set_header X-Forwarded-Proto $scheme;
+```
+
+Este ajuste solo es seguro si Gunicorn no está expuesto directamente a Internet y únicamente Nginx puede enviar esa cabecera.
+
+## 9. HSTS: cuándo subir SECURE_HSTS_SECONDS
+
+El valor inicial es `3600` segundos (1 hora). HSTS le ordena al navegador usar HTTPS para ese dominio durante ese tiempo; si algo falla, el navegador seguirá exigiendo HTTPS hasta que expire.
+
+Sube el valor de forma gradual:
+
+1. Mantén `3600` mientras verificas que todo el sitio, incluidos subdominios, funciona correctamente por HTTPS.
+2. Sube a `86400` (1 día) y monitorea.
+3. Sube a `31536000` (1 año) cuando estés seguro de que el dominio siempre tendrá TLS válido.
+
+No actives `SECURE_HSTS_INCLUDE_SUBDOMAINS` ni `SECURE_HSTS_PRELOAD` hasta que todos los subdominios estén permanentemente en HTTPS. Mientras estén desactivados, `check --deploy` puede mostrar advertencias `security.W005` y `security.W021`; son intencionales.
+
+## 10. Operación habitual
+
+Después de actualizar el código:
+
+```bash
+cd /opt/aquatrack
+sudo -u www-data backend/.venv/bin/pip install -r backend/requirements.txt
+cd /opt/aquatrack/backend
+sudo -u www-data .venv/bin/python manage.py migrate
+sudo -u www-data .venv/bin/python manage.py collectstatic --noinput
+cd /opt/aquatrack/frontend
+npm ci
+npm run build
+sudo systemctl restart aquatrack
+sudo systemctl reload nginx
+```
