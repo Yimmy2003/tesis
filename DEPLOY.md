@@ -78,22 +78,77 @@ Notas:
 
 ## 4. Preparar la base de datos y archivos estáticos
 
-La configuración incluida usa SQLite. Si vas a usar MySQL, adapta primero el bloque `DATABASES` de `backend/core/settings.py`.
+La conexión se configura completamente desde variables de entorno `DB_*` en `backend/.env`.
+
+Con `DEBUG=True` y sin `DB_ENGINE`, se usa SQLite en `backend/db.sqlite3`. Ese es el modo de desarrollo y no requiere instalar un servidor de base de datos.
+
+### 4.1 Instalar y crear la base MySQL
+
+Para producción se requiere MySQL 8.4 o superior, o MariaDB 10.11 o superior. En Debian/Ubuntu:
+
+```bash
+sudo apt update
+sudo apt install -y mysql-server
+sudo systemctl enable --now mysql
+sudo mysql_secure_installation
+```
+
+Crea la base con `utf8mb4_unicode_ci` y un usuario exclusivo para la aplicación:
+
+```bash
+sudo mysql
+```
+
+```sql
+CREATE DATABASE aquatrack
+  CHARACTER SET utf8mb4
+  COLLATE utf8mb4_unicode_ci;
+
+CREATE USER 'aquatrack'@'localhost'
+  IDENTIFIED BY 'contraseña-segura';
+
+GRANT ALL PRIVILEGES ON aquatrack.* TO 'aquatrack'@'localhost';
+
+-- Django crea y destruye esta base al ejecutar los tests.
+GRANT ALL PRIVILEGES ON `test_aquatrack`.* TO 'aquatrack'@'localhost';
+
+FLUSH PRIVILEGES;
+EXIT;
+```
+
+Notas:
+
+- Si cambias `DB_NAME`, ajusta también el nombre de la base de pruebas: `test_<DB_NAME>`.
+- El usuario debe poder crear y eliminar la base de pruebas; por eso se otorga `ALL PRIVILEGES` sobre `test_aquatrack.*`.
+- Si la base está en otro servidor, crea el usuario para la IP del servidor de aplicación y limita el puerto 3306 con firewall.
+- La aplicación usa `utf8mb4` en la conexión y `utf8mb4_unicode_ci` en la base.
+
+### 4.2 Configurar MySQL en `.env`
+
+Completa las variables de base de datos en `backend/.env`:
+
+```dotenv
+DEBUG=False
+DB_ENGINE=django.db.backends.mysql
+DB_NAME=aquatrack
+DB_USER=aquatrack
+DB_PASSWORD=contraseña-segura
+DB_HOST=localhost
+DB_PORT=3306
+```
+
+No uses el usuario `root` de MySQL para la aplicación y no subas `.env` al repositorio.
+
+### 4.3 Migrar, crear el administrador y recopilar estáticos
 
 ```bash
 cd /opt/aquatrack/backend
 sudo -u www-data .venv/bin/python manage.py migrate
-sudo -u www-data .venv/bin/python manage.py collectstatic --noinput
-```
-
-Crea el administrador inicial:
-
-```bash
-cd /opt/aquatrack/backend
 sudo -u www-data env \
   ADMIN_PASSWORD='una-contraseña-segura' \
   ADMIN_EMAIL='admin@tudominio.com' \
   .venv/bin/python manage.py create_admin
+sudo -u www-data .venv/bin/python manage.py collectstatic --noinput
 ```
 
 Verifica la configuración de producción:
