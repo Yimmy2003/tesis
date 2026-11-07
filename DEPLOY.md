@@ -16,6 +16,18 @@ sudo apt update
 sudo apt install -y python3-venv python3-pip nginx nodejs npm
 ```
 
+Para compilar `mysqlclient` en Debian/Ubuntu también hacen falta las cabeceras del cliente MySQL/MariaDB:
+
+```bash
+sudo apt install -y python3-dev default-libmysqlclient-dev pkg-config build-essential
+```
+
+En RHEL/Fedora el equivalente es:
+
+```bash
+sudo dnf install -y python3-devel mysql-devel pkg-config gcc
+```
+
 ## 2. Copiar el proyecto e instalar dependencias
 
 Se asume que el proyecto estará en `/opt/aquatrack`:
