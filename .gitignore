@@ -31,3 +31,6 @@ backend/backups/
 
 # Archivos de bloqueo
 .~lock.*
+
+.env.*
+!.env.example
