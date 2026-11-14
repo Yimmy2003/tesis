@@ -122,7 +122,7 @@ Notas:
 - El usuario debe poder crear y eliminar la base de pruebas; por eso se otorga `ALL PRIVILEGES` sobre `test_aquatrack.*`.
 - Si la base está en otro servidor, crea el usuario para la IP del servidor de aplicación y limita el puerto 3306 con firewall.
 - La aplicación usa `utf8mb4` en la conexión y `utf8mb4_unicode_ci` en la base.
-- Carga las tablas de zonas horarias. Django las necesita para agrupar fechas con `TIME_ZONE='America/Guayaquil'`; sin ellas, los resúmenes por mes fallan con `Database returned an invalid datetime value`.
+- Las tablas de zonas horarias son **recomendadas, no obligatorias**. `resumen_financiero` agrupa por mes con un offset fijo `-05:00` porque Ecuador no aplica horario de verano; ese resumen funciona sin las tablas. Cárgalas si en el futuro usas zonas horarias por nombre (`America/Guayaquil`) en `TruncMonth`, `CONVERT_TZ` u otras consultas SQL.
 
 ```bash
 sudo mysql_tzinfo_to_sql /usr/share/zoneinfo | sudo mysql mysql
@@ -133,6 +133,8 @@ Verifica que la conversión devuelva un valor y no `NULL`:
 ```bash
 mysql -u root -p -e "SELECT CONVERT_TZ('2026-01-01 00:00:00','UTC','America/Guayaquil');"
 ```
+
+Si no cargas las tablas, el resumen financiero actual sigue funcionando; solo fallarán consultas futuras que usen nombres de zona horaria.
 
 La base y las columnas de texto usan `utf8mb4_unicode_ci`. Eso significa que MySQL no distingue mayúsculas ni tildes al comparar u ordenar textos. Afecta búsquedas (`icontains`, `iexact`) y restricciones `UNIQUE`, por ejemplo en `Usuario.email` y `Club.nombre`. SQLite sí distingue tildes y, fuera de ASCII, también mayúsculas. Valida búsquedas y duplicados directamente contra MySQL; no asumas que SQLite devolverá el mismo resultado.
 

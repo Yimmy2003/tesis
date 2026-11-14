@@ -2516,6 +2516,22 @@ class ZonaHorariaGuayaquilTest(APITestCase):
             ['2026-09-01', '2026-10-01'],
         )
 
+    def test_resumen_financiero_agrupa_pago_de_fin_de_mes_con_offset_fijo(self):
+        """22:47 del 31 de octubre en Guayaquil sigue siendo octubre."""
+        novato = self._novato()
+        pago = PagoHistorial.objects.create(
+            Deportista=novato,
+            monto=50,
+            usuario=self.admin,
+            mes_correspondiente=date(2026, 10, 1),
+        )
+        PagoHistorial.objects.filter(pk=pago.pk).update(fecha_pago=self.FROZEN_UTC)
+        with patch('django.utils.timezone.now', return_value=self.FROZEN_UTC):
+            resp = self.client.get('/api/pagos/resumen_financiero/')
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        por_mes = {item['mes']: float(item['total']) for item in resp.data['por_mes']}
+        self.assertEqual(por_mes, {'2026-10': 50.0})
+
 
 
 class SeedDatosPruebaGuardTest(TestCase):

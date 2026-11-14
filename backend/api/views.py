@@ -698,7 +698,7 @@ class PagoHistorialViewSet(viewsets.ModelViewSet):
             raise PermissionDenied('Solo administradores pueden ver el resumen financiero')
         from django.db.models import Sum, Count
         from django.db.models.functions import TruncMonth
-        from datetime import timedelta
+        from datetime import timedelta, timezone as dt_timezone
         from django.utils import timezone as tz
         import calendar
 
@@ -718,8 +718,12 @@ class PagoHistorialViewSet(viewsets.ModelViewSet):
 
         hace_12_meses = now - timedelta(days=365)
         pagos_12m = pagos_base.filter(fecha_pago__gte=hace_12_meses)
+        # Ecuador no aplica horario de verano: UTC-05:00 todo el año.
+        # Un offset fijo evita depender de las tablas de zonas horarias de
+        # MySQL y agrupa igual que America/Guayaquil.
+        tz_ecuador = dt_timezone(timedelta(hours=-5), '-05:00')
         por_mes = (
-            pagos_12m.annotate(mes=TruncMonth('fecha_pago'))
+            pagos_12m.annotate(mes=TruncMonth('fecha_pago', tzinfo=tz_ecuador))
             .values('mes')
             .annotate(total=Sum('monto'), cantidad=Count('id'))
             .order_by('mes')
