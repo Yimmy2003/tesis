@@ -203,11 +203,16 @@ class Tiempo(models.Model):
 class ConfigPago(models.Model):
     monto_mensual = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     dia_limite_pagos = models.PositiveSmallIntegerField(default=10, validators=[MinValueValidator(1), MaxValueValidator(28)])
+    singleton = models.BooleanField(default=True, editable=False)
 
     class Meta:
         constraints = [
+            models.UniqueConstraint(
+                fields=['singleton'],
+                name='configpago_singleton_unico'
+            ),
             models.CheckConstraint(
-                condition=models.Q(id=1),
+                condition=models.Q(singleton=True),
                 name='configpago_singleton'
             )
         ]

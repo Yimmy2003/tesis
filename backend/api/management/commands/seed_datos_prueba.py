@@ -643,7 +643,7 @@ class Command(BaseCommand):
 
     def _crear_config(self):
         config, _ = ConfigPago.objects.update_or_create(
-            id=1,
+            singleton=True,
             defaults={'monto_mensual': Decimal('30.00'), 'dia_limite_pagos': 10},
         )
         return config

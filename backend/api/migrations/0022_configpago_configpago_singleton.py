@@ -9,9 +9,4 @@ class Migration(migrations.Migration):
         ('api', '0021_pagohistorial_anulado_pagohistorial_motivo_anulacion'),
     ]
 
-    operations = [
-        migrations.AddConstraint(
-            model_name='configpago',
-            constraint=models.CheckConstraint(condition=models.Q(('id', 1)), name='configpago_singleton'),
-        ),
-    ]
+    operations = []

@@ -599,7 +599,7 @@ class ConfigPagoViewSet(viewsets.ModelViewSet):
         return [IsAuthenticated()]
 
     def get_object(self):
-        obj, _ = ConfigPago.objects.get_or_create(id=1)
+        obj, _ = ConfigPago.objects.get_or_create(singleton=True)
         return obj
 
     @action(detail=False, methods=['get', 'patch', 'put'])
