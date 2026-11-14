@@ -122,6 +122,17 @@ Notas:
 - El usuario debe poder crear y eliminar la base de pruebas; por eso se otorga `ALL PRIVILEGES` sobre `test_aquatrack.*`.
 - Si la base está en otro servidor, crea el usuario para la IP del servidor de aplicación y limita el puerto 3306 con firewall.
 - La aplicación usa `utf8mb4` en la conexión y `utf8mb4_unicode_ci` en la base.
+- Carga las tablas de zonas horarias. Django las necesita para agrupar fechas con `TIME_ZONE='America/Guayaquil'`; sin ellas, los resúmenes por mes fallan con `Database returned an invalid datetime value`.
+
+```bash
+sudo mysql_tzinfo_to_sql /usr/share/zoneinfo | sudo mysql mysql
+```
+
+Verifica que la conversión devuelva un valor y no `NULL`:
+
+```bash
+mysql -u root -p -e "SELECT CONVERT_TZ('2026-01-01 00:00:00','UTC','America/Guayaquil');"
+```
 
 ### 4.2 Configurar MySQL en `.env`
 
