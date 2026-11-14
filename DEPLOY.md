@@ -134,6 +134,8 @@ Verifica que la conversión devuelva un valor y no `NULL`:
 mysql -u root -p -e "SELECT CONVERT_TZ('2026-01-01 00:00:00','UTC','America/Guayaquil');"
 ```
 
+La base y las columnas de texto usan `utf8mb4_unicode_ci`. Eso significa que MySQL no distingue mayúsculas ni tildes al comparar u ordenar textos. Afecta búsquedas (`icontains`, `iexact`) y restricciones `UNIQUE`, por ejemplo en `Usuario.email` y `Club.nombre`. SQLite sí distingue tildes y, fuera de ASCII, también mayúsculas. Valida búsquedas y duplicados directamente contra MySQL; no asumas que SQLite devolverá el mismo resultado.
+
 ### 4.2 Configurar MySQL en `.env`
 
 Completa las variables de base de datos en `backend/.env`:
