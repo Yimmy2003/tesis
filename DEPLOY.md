@@ -164,11 +164,31 @@ sudo -u www-data env \
 sudo -u www-data .venv/bin/python manage.py collectstatic --noinput
 ```
 
+La migración `0033_configpago_singleton_and_more` agrega `ConfigPago.singleton` y reemplaza la restricción de `id=1` por un `UNIQUE` + `CHECK` portable. La migración `0022` quedó sin operaciones; el singleton real está en `0033`. No requiere pasos manuales. Si migras una copia SQLite existente, haz un respaldo antes: Django reconstruye la tabla `api_configpago`.
+
 Verifica la configuración de producción:
 
 ```bash
 cd /opt/aquatrack/backend
 sudo -u www-data .venv/bin/python manage.py check --deploy
+```
+
+### 4.4 Verificar MySQL antes de desplegar
+
+```bash
+mysql -u aquatrack -p aquatrack -e "
+SELECT VERSION();
+SELECT DEFAULT_CHARACTER_SET_NAME, DEFAULT_COLLATION_NAME
+FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = DATABASE();
+SHOW CREATE TABLE api_configpago;
+"
+```
+
+La tabla debe mostrar `configpago_singleton_unico` y `configpago_singleton`. Después ejecuta la suite completa contra MySQL; Django crea y destruye `test_aquatrack`:
+
+```bash
+cd /opt/aquatrack/backend
+.venv/bin/python manage.py test --noinput
 ```
 
 ## 5. Compilar el frontend
