@@ -1,7 +1,10 @@
 import os
+import tempfile
 from io import StringIO
+from pathlib import Path
 from unittest.mock import patch
 
+from django.core.files.base import ContentFile
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.test import TestCase, override_settings
@@ -2532,6 +2535,137 @@ class ZonaHorariaGuayaquilTest(APITestCase):
         por_mes = {item['mes']: float(item['total']) for item in resp.data['por_mes']}
         self.assertEqual(por_mes, {'2026-10': 50.0})
 
+
+
+
+class MediaProtegidaTest(APITestCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls._tmp = tempfile.TemporaryDirectory()
+        raiz = Path(cls._tmp.name)
+        cls._media_root = raiz / 'media'
+        cls._media_root.mkdir()
+        (raiz / 'fuera.txt').write_bytes(b'fuera-de-media')
+
+        cls._override = override_settings(
+            MEDIA_ROOT=str(cls._media_root),
+            DEBUG=False,
+        )
+        cls._override.enable()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._override.disable()
+        cls._tmp.cleanup()
+        super().tearDownClass()
+
+    def setUp(self):
+        self.admin = Usuario.objects.create_user(
+            username='admin-media@test.com',
+            email='admin-media@test.com',
+            password='admin123',
+            rol='admin',
+        )
+        self.profesor = Usuario.objects.create_user(
+            username='profesor-media@test.com',
+            email='profesor-media@test.com',
+            password='profesor123',
+            rol='profesor',
+        )
+        persona = Persona.objects.create(
+            nombre='Ana', apellido='Media',
+            fecha_nacimiento=date(2012, 4, 10),
+        )
+        self.deportista = Deportista.objects.create(persona=persona)
+        self.deportista.foto.save('foto.png', ContentFile(b'foto-privada'), save=True)
+
+        self.pago = PagoHistorial.objects.create(
+            Deportista=self.deportista,
+            monto=50,
+            mes_correspondiente=date(2026, 10, 1),
+            usuario=self.admin,
+        )
+        self.pago.comprobante_imagen.save(
+            'comprobante.png', ContentFile(b'comprobante-privado'), save=True
+        )
+        self.client.force_authenticate(user=self.admin)
+
+    def test_admin_puede_ver_foto_y_comprobante_via_x_accel(self):
+        casos = [
+            (
+                f'/api/deportistas/{self.deportista.id}/foto/',
+                f'/protected-media/{self.deportista.foto.name}',
+            ),
+            (
+                f'/api/pagos/{self.pago.id}/comprobante/',
+                f'/protected-media/{self.pago.comprobante_imagen.name}',
+            ),
+        ]
+        for url, x_accel in casos:
+            with self.subTest(url=url):
+                response = self.client.get(url)
+                self.assertEqual(response.status_code, status.HTTP_200_OK)
+                self.assertEqual(response['X-Accel-Redirect'], x_accel)
+                self.assertEqual(response['Cache-Control'], 'private, no-store')
+                self.assertEqual(response['X-Content-Type-Options'], 'nosniff')
+                self.assertEqual(response['Content-Type'], 'image/png')
+                self.assertEqual(response.content, b'')
+
+    def test_profesor_puede_ver_foto_pero_no_comprobante(self):
+        self.client.force_authenticate(user=self.profesor)
+
+        foto = self.client.get(f'/api/deportistas/{self.deportista.id}/foto/')
+        self.assertEqual(foto.status_code, status.HTTP_200_OK)
+
+        comprobante = self.client.get(f'/api/pagos/{self.pago.id}/comprobante/')
+        self.assertEqual(comprobante.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_sin_sesion_no_puede_ver_archivos(self):
+        self.client.force_authenticate(user=None)
+
+        foto = self.client.get(f'/api/deportistas/{self.deportista.id}/foto/')
+        comprobante = self.client.get(f'/api/pagos/{self.pago.id}/comprobante/')
+        self.assertEqual(foto.status_code, status.HTTP_401_UNAUTHORIZED)
+        self.assertEqual(comprobante.status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_archivo_inexistente_devuelve_404(self):
+        Deportista.objects.filter(pk=self.deportista.pk).update(foto='')
+        response = self.client.get(f'/api/deportistas/{self.deportista.id}/foto/')
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_no_permite_salir_de_media_root(self):
+        Deportista.objects.filter(pk=self.deportista.pk).update(foto='../fuera.txt')
+        response = self.client.get(f'/api/deportistas/{self.deportista.id}/foto/')
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+    @override_settings(DEBUG=True)
+    def test_debug_entrega_el_archivo_con_file_response(self):
+        response = self.client.get(f'/api/deportistas/{self.deportista.id}/foto/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(response.streaming)
+        self.assertEqual(b''.join(response.streaming_content), b'foto-privada')
+        self.assertNotIn('X-Accel-Redirect', response)
+
+    def test_serializers_usan_endpoints_protegidos(self):
+        detalle = self.client.get(f'/api/deportistas/{self.deportista.id}/')
+        self.assertEqual(detalle.status_code, status.HTTP_200_OK)
+        self.assertNotIn('foto', detalle.data)
+        self.assertTrue(
+            detalle.data['foto_url'].endswith(
+                f'/api/deportistas/{self.deportista.id}/foto/'
+            )
+        )
+        self.assertNotIn('/media/', detalle.data['foto_url'])
+
+        pago = self.client.get(f'/api/pagos/{self.pago.id}/')
+        self.assertEqual(pago.status_code, status.HTTP_200_OK)
+        self.assertTrue(
+            pago.data['comprobante_imagen'].endswith(
+                f'/api/pagos/{self.pago.id}/comprobante/'
+            )
+        )
+        self.assertNotIn('/media/', pago.data['comprobante_imagen'])
 
 
 class SeedDatosPruebaGuardTest(TestCase):

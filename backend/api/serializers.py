@@ -2,12 +2,18 @@ import json
 from decimal import Decimal
 
 from rest_framework import serializers
+from django.urls import reverse
 from django.utils import timezone
 from .models import (
     Usuario, Persona, Deportista, Representante, Tiempo, ConfigPago, PagoHistorial,
     Club, Asistencia, Horario, Socio, PertenenciaSocioClub, SocioDeportista,
     Competencia, ParticipacionCompetencia
 )
+
+
+def _url_endpoint_media(request, nombre_url, pk):
+    url = reverse(nombre_url, kwargs={'pk': pk})
+    return request.build_absolute_uri(url) if request else url
 
 
 class OptionalBooleanField(serializers.BooleanField):
@@ -156,6 +162,7 @@ class DeportistaSerializer(serializers.ModelSerializer):
     estado_pago = serializers.SerializerMethodField()
     representantes = RepresentanteSerializer(many=True, read_only=True)
     club_info = serializers.SerializerMethodField()
+    foto = serializers.ImageField(write_only=True, required=False, allow_null=True)
     foto_url = serializers.SerializerMethodField()
     ultima_asistencia = serializers.SerializerMethodField()
     socio_asociado = serializers.SerializerMethodField()
@@ -222,12 +229,9 @@ class DeportistaSerializer(serializers.ModelSerializer):
         return obj.persona.telefono
 
     def get_foto_url(self, obj):
-        if obj.foto:
-            request = self.context.get('request')
-            if request:
-                return request.build_absolute_uri(obj.foto.url)
-            return obj.foto.url
-        return None
+        if not obj.foto:
+            return None
+        return _url_endpoint_media(self.context.get('request'), 'deportista-foto', obj.pk)
 
     def get_ultima_asistencia(self, obj):
         cached = getattr(obj, '_prefetched_ultima_asistencia', None)
@@ -351,6 +355,7 @@ class DeportistaCreateSerializer(serializers.ModelSerializer):
             'numero_documento', 'persona_id_existente',
             'fecha_inicio_entrenamiento', 'es_novato', 'horarios'
         ]
+        extra_kwargs = {'foto': {'write_only': True, 'required': False}}
 
     def to_internal_value(self, data):
         if isinstance(data.get('representantes'), str):
@@ -765,10 +770,18 @@ class PagoHistorialSerializer(serializers.ModelSerializer):
     nombre_deportista = serializers.CharField(source='Deportista.__str__', read_only=True)
     nombre_usuario = serializers.SerializerMethodField()
     anulado_por_nombre = serializers.SerializerMethodField()
+    comprobante_imagen = serializers.SerializerMethodField()
 
     class Meta:
         model = PagoHistorial
         fields = ['id', 'Deportista', 'nombre_deportista', 'monto', 'fecha_pago', 'mes_correspondiente', 'metodo_pago', 'usuario', 'nombre_usuario', 'notas', 'numero_comprobante', 'comprobante_imagen', 'anulado', 'motivo_anulacion', 'anulado_por', 'anulado_por_nombre', 'fecha_anulacion']
+
+    def get_comprobante_imagen(self, obj):
+        if not obj.comprobante_imagen:
+            return None
+        return _url_endpoint_media(
+            self.context.get('request'), 'pagohistorial-comprobante', obj.pk
+        )
 
     def get_nombre_usuario(self, obj):
         return f"{obj.usuario.first_name} {obj.usuario.last_name}" if obj.usuario else None
@@ -784,6 +797,7 @@ class PagoHistorialCreateSerializer(serializers.ModelSerializer):
     class Meta:
         model = PagoHistorial
         fields = ['Deportista', 'monto', 'mes_correspondiente', 'metodo_pago', 'notas', 'numero_comprobante', 'comprobante_imagen']
+        extra_kwargs = {'comprobante_imagen': {'write_only': True, 'required': False}}
 
     def validate_monto(self, value):
         if value <= 0:

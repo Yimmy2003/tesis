@@ -297,6 +297,24 @@ server {
         access_log off;
     }
 
+    # Las fotos de deportistas y los comprobantes son privados.
+    # Solo se sirven mediante X-Accel-Redirect desde los endpoints de la API.
+    location /media/deportistas/fotos/ {
+        deny all;
+    }
+
+    location /media/comprobantes/ {
+        deny all;
+    }
+
+    # Location interna para X-Accel-Redirect. No es accesible desde Internet.
+    location /protected-media/ {
+        internal;
+        alias /opt/aquatrack/backend/media/;
+        access_log off;
+    }
+
+    # Archivos públicos, como los logos de club.
     location /media/ {
         alias /opt/aquatrack/backend/media/;
         expires 7d;
@@ -320,7 +338,20 @@ sudo mkdir -p /opt/aquatrack/backend/media
 sudo chown -R www-data:www-data /opt/aquatrack/backend/media
 ```
 
-En producción, Django no sirve `MEDIA`: Nginx entrega `/media/` directamente. Django solo agrega la ruta de media cuando `DEBUG=True`.
+En producción, Django no sirve `MEDIA`: Nginx entrega los archivos públicos de `/media/` directamente. Las fotos de deportistas y los comprobantes de pago se sirven únicamente a través de endpoints autenticados de la API; Django responde con `X-Accel-Redirect` hacia `/protected-media/`, una location marcada como `internal` en Nginx. Los logos de club siguen siendo públicos bajo `/media/clubes/logos/`. Con `DEBUG=True`, Django sirve únicamente la media pública y bloquea igualmente `/media/deportistas/fotos/` y `/media/comprobantes/`.
+
+El prefijo `/protected-media/` debe coincidir con `MEDIA_PROTECTED_URL` en `backend/core/settings.py`. Si se cambia en Django, actualízalo también en Nginx.
+
+Comprueba que el bloqueo funciona desde el servidor:
+
+```bash
+# Debe devolver 403/404, no la imagen.
+curl -I https://tudominio.com/media/deportistas/fotos/ejemplo.jpg
+curl -I https://tudominio.com/media/comprobantes/ejemplo.jpg
+
+# Debe devolver 404: la location interna no es accesible directamente.
+curl -I https://tudominio.com/protected-media/deportistas/fotos/ejemplo.jpg
+```
 
 ## 8. Por qué se usa SECURE_PROXY_SSL_HEADER
 

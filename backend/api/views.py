@@ -1,6 +1,12 @@
 import logging
+import mimetypes
 from datetime import date, timedelta
 from decimal import Decimal
+from pathlib import Path
+from urllib.parse import quote
+
+from django.conf import settings
+from django.http import FileResponse, HttpResponse
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
@@ -53,6 +59,43 @@ def _formatear_tiempo_en_novato(fecha):
 class IsAdminUser(BasePermission):
     def has_permission(self, request, view):
         return request.user.is_authenticated and request.user.rol == 'admin'
+
+
+def _archivo_media_protegido(nombre):
+    """Resuelve un archivo de MEDIA_ROOT sin permitir salir de esa raíz."""
+    if not nombre:
+        raise NotFound('Archivo no disponible')
+
+    raiz = Path(settings.MEDIA_ROOT).resolve()
+    ruta = (raiz / str(nombre)).resolve()
+    if not ruta.is_relative_to(raiz) or not ruta.is_file():
+        raise NotFound('Archivo no disponible')
+    return ruta
+
+
+def _respuesta_media_protegida(ruta):
+    """Entrega el archivo con FileResponse en desarrollo o delega a Nginx.
+
+    En producción solo se devuelve el header X-Accel-Redirect; el archivo
+    nunca se lee desde Django. Nginx debe tener una location `internal`
+    apuntando a MEDIA_ROOT para el prefijo MEDIA_PROTECTED_URL.
+    """
+    content_type = mimetypes.guess_type(ruta.name)[0] or 'application/octet-stream'
+
+    if settings.DEBUG:
+        response = FileResponse(open(ruta, 'rb'), content_type=content_type)
+    else:
+        raiz = Path(settings.MEDIA_ROOT).resolve()
+        nombre_relativo = ruta.relative_to(raiz).as_posix()
+        response = HttpResponse(content_type=content_type)
+        response['X-Accel-Redirect'] = (
+            f"{settings.MEDIA_PROTECTED_URL.rstrip('/')}/"
+            f"{quote(nombre_relativo, safe='/')}"
+        )
+
+    response['Cache-Control'] = 'private, no-store'
+    response['X-Content-Type-Options'] = 'nosniff'
+    return response
 
 
 class UsuarioViewSet(viewsets.ModelViewSet):
@@ -208,6 +251,12 @@ class DeportistaViewSet(viewsets.ModelViewSet):
             )
 
         return queryset.order_by('persona__apellido', 'persona__nombre')
+
+    @action(detail=True, methods=['get'])
+    def foto(self, request, pk=None):
+        deportista = self.get_object()
+        nombre = deportista.foto.name if deportista.foto else None
+        return _respuesta_media_protegida(_archivo_media_protegido(nombre))
 
     @action(detail=False, methods=['get'])
     def por_horario(self, request):
@@ -626,7 +675,7 @@ class PagoHistorialViewSet(viewsets.ModelViewSet):
         return PagoHistorialSerializer
 
     def get_permissions(self):
-        if self.action in ['destroy']:
+        if self.action in ['destroy', 'comprobante']:
             return [IsAdminUser()]
         return [IsAuthenticated()]
 
@@ -644,6 +693,12 @@ class PagoHistorialViewSet(viewsets.ModelViewSet):
                 ultimo_pago_monto=pago.monto
             )
 
+    @action(detail=True, methods=['get'])
+    def comprobante(self, request, pk=None):
+        pago = self.get_object()
+        nombre = pago.comprobante_imagen.name if pago.comprobante_imagen else None
+        return _respuesta_media_protegida(_archivo_media_protegido(nombre))
+
     @action(detail=False, methods=['get'])
     def por_deportista(self, request):
         deportista_id = request.query_params.get('deportista_id')
@@ -655,7 +710,9 @@ class PagoHistorialViewSet(viewsets.ModelViewSet):
             .filter(Deportista_id=deportista_id)
             .order_by('-fecha_pago')
         )
-        serializer = PagoHistorialSerializer(pagos, many=True)
+        serializer = PagoHistorialSerializer(
+            pagos, many=True, context={'request': request}
+        )
         return Response(serializer.data)
 
     @action(detail=True, methods=['patch'])

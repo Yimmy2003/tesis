@@ -203,6 +203,8 @@ STATIC_URL = '/static/'
 STATIC_ROOT = BASE_DIR / 'staticfiles'
 MEDIA_URL = '/media/'
 MEDIA_ROOT = os.path.join(BASE_DIR, 'media')
+# Prefijo interno de Nginx para X-Accel-Redirect. No debe exponerse al público.
+MEDIA_PROTECTED_URL = '/protected-media/'
 
 SECURE_SSL_REDIRECT = not DEBUG
 SESSION_COOKIE_SECURE = not DEBUG
