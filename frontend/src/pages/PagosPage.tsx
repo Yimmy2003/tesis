@@ -5,6 +5,7 @@ import { useToast } from '../hooks/useToast';
 import { useAuth } from '../hooks/useAuth';
 import { downloadCSV } from '../utils/csv';
 import { Icon } from '../components/ui/Icon';
+import { AuthImage } from '../components/AuthImage';
 import { Modal } from '../components/ui/Modal';
 import { CardSkeleton, TableSkeleton } from '../components/ui/Skeleton';
 import type { PagoNovatoResponse, ConfigPago, PagoHistorial, CobranzaResponse } from '../types';
@@ -460,10 +461,15 @@ export function PagosPage() {
                   <div className="flex items-start gap-2 shrink-0 ml-4">
                     {p.comprobante_imagen && (
                       <button onClick={() => setImagenModal(p.comprobante_imagen)} className="shrink-0">
-                        <img
+                        <AuthImage
                           src={p.comprobante_imagen}
                           alt="Comprobante"
                           className="w-16 h-16 object-cover rounded-lg border border-slate-300 hover:opacity-80 transition-opacity cursor-pointer"
+                          fallback={
+                            <div className="w-16 h-16 rounded-lg border border-slate-300 bg-slate-100 flex items-center justify-center">
+                              <Icon name="document" className="w-6 h-6 text-slate-400" />
+                            </div>
+                          }
                         />
                       </button>
                     )}
@@ -493,10 +499,15 @@ export function PagosPage() {
           className="fixed inset-0 bg-black/80 flex items-center justify-center p-4 z-[60] cursor-pointer"
           onClick={() => setImagenModal(null)}
         >
-          <img
+          <AuthImage
             src={imagenModal}
             alt="Comprobante"
             className="max-w-full max-h-[90vh] object-contain rounded-lg"
+            fallback={
+              <div className="px-8 py-12 rounded-lg bg-slate-800 text-slate-300">
+                No se pudo cargar el comprobante
+              </div>
+            }
           />
         </div>
       )}

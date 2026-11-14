@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { deportivoService, clubService, socioService, horarioService, unwrapList } from '../services/api';
 import { useToast } from '../hooks/useToast';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
+import { AuthImage } from '../components/AuthImage';
 import { SearchableSelect } from '../components/ui/SearchableSelect';
 import type { Representante } from '../types';
 
@@ -287,11 +288,24 @@ export function DeportistaEditPage() {
             <div className="flex items-center gap-4">
               {fotoPreview && (
                 <div className="shrink-0">
-                  <img
-                    src={fotoPreview}
-                    alt="Preview de la foto"
-                    className="w-20 h-20 object-cover rounded-full border-2 border-slate-200"
-                  />
+                  {fotoFile ? (
+                    <img
+                      src={fotoPreview}
+                      alt="Preview de la foto"
+                      className="w-20 h-20 object-cover rounded-full border-2 border-slate-200"
+                    />
+                  ) : (
+                    <AuthImage
+                      src={fotoPreview}
+                      alt="Foto de perfil"
+                      className="w-20 h-20 object-cover rounded-full border-2 border-slate-200"
+                      fallback={
+                        <div className="w-20 h-20 rounded-full border-2 border-slate-200 bg-slate-100 flex items-center justify-center text-slate-400 text-xs text-center px-2">
+                          Sin foto
+                        </div>
+                      }
+                    />
+                  )}
                 </div>
               )}
               <div className="flex-1">

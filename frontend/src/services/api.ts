@@ -25,6 +25,20 @@ api.interceptors.response.use(
   }
 );
 
+function normalizeMediaPath(url: string): string {
+  if (/^(https?:)?\/\//i.test(url) || url.startsWith('blob:') || url.startsWith('data:')) {
+    return url;
+  }
+  if (url.startsWith('/api/')) return url.slice(4);
+  if (url.startsWith('api/')) return `/${url.slice(4)}`;
+  return url;
+}
+
+export const mediaService = {
+  getBlob: (url: string, signal?: AbortSignal) =>
+    api.get<Blob>(normalizeMediaPath(url), { responseType: 'blob', signal }),
+};
+
 export const authService = {
   login: (email: string, password: string) =>
     api.post<LoginResponse>('/auth/login/', { email, password }),
