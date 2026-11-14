@@ -60,7 +60,11 @@ ALLOWED_HOSTS=tudominio.com,www.tudominio.com
 CORS_ALLOWED_ORIGINS=https://tudominio.com,https://www.tudominio.com
 CSRF_TRUSTED_ORIGINS=https://tudominio.com,https://www.tudominio.com
 SECURE_HSTS_SECONDS=3600
+LOG_LEVEL=INFO
+LOG_FILE=/var/log/aquatrack/aquatrack.log
 ```
+
+Crea el directorio de logs antes de iniciar Gunicorn; los permisos y la rotación se explican en la sección 11.
 
 Genera `SECRET_KEY` sin reutilizar valores de ejemplo:
 
@@ -365,4 +369,44 @@ npm ci
 npm run build
 sudo systemctl restart aquatrack
 sudo systemctl reload nginx
+```
+
+## 11. Registros (logs)
+
+AquaTrack usa `RotatingFileHandler` para escribir los errores y eventos en un archivo fuera del repositorio. La configuración está en `backend/core/settings.py` y se controla con variables de entorno:
+
+```dotenv
+LOG_LEVEL=INFO
+LOG_FILE=/var/log/aquatrack/aquatrack.log
+LOG_MAX_BYTES=10485760
+LOG_BACKUP_COUNT=5
+```
+
+- `LOG_LEVEL`: nivel mínimo de los logs de la aplicación (`INFO`, `WARNING`, `ERROR`, etc.).
+- `LOG_FILE`: ruta absoluta fuera del repositorio. Si se omite, solo se usa la consola.
+- `LOG_MAX_BYTES`: tamaño máximo de cada archivo antes de rotar. Por defecto, 10 MiB.
+- `LOG_BACKUP_COUNT`: cantidad de archivos rotados que se conservan. Por defecto, 5.
+
+Con `DEBUG=True` se escribe en consola. Con `LOG_FILE` definido se escribe también en el archivo, con rotación automática: al superar `LOG_MAX_BYTES`, el archivo actual pasa a `.1`, el `.1` a `.2`, y así hasta `LOG_BACKUP_COUNT`. Los archivos más antiguos se eliminan.
+
+Prepara el directorio con permisos restringidos. El usuario de Gunicorn es `www-data`:
+
+```bash
+sudo install -d -o www-data -g www-data -m 750 /var/log/aquatrack
+sudo install -o www-data -g www-data -m 640 /dev/null /var/log/aquatrack/aquatrack.log
+```
+
+No uses `chmod 777` ni escribas los logs dentro de `/opt/aquatrack`: el repositorio y sus archivos no deben contener logs. Tampoco compartas el archivo de logs: puede incluir direcciones de correo de intentos de login y trazas de error.
+
+La configuración registra:
+
+- Respuestas 5xx y excepciones no controladas mediante `django.request`.
+- Fallos de login mediante `api.auth_views`, con el email y el motivo, nunca la contraseña.
+- Errores de seguridad relevantes mediante `django.security`.
+- Eventos y errores de la aplicación mediante el logger `api`.
+
+No se registran contraseñas, tokens, cuerpos de peticiones ni números de cédula. Después de cambiar `LOG_*`, reinicia Gunicorn:
+
+```bash
+sudo systemctl restart aquatrack
 ```

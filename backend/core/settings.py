@@ -12,6 +12,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 BASE_DIR = Path(__file__).resolve().parent.parent
+REPO_ROOT = BASE_DIR.parent
 
 
 def env_list(name):
@@ -29,6 +30,74 @@ if not SECRET_KEY:
 DEBUG = os.getenv('DEBUG', 'False') == 'True'
 
 ALLOWED_HOSTS = env_list('ALLOWED_HOSTS')
+
+LOG_LEVEL = os.getenv('LOG_LEVEL', 'INFO').strip().upper()
+LOG_FILE = os.getenv('LOG_FILE', '').strip()
+LOG_MAX_BYTES = int(os.getenv('LOG_MAX_BYTES', str(10 * 1024 * 1024)))
+LOG_BACKUP_COUNT = int(os.getenv('LOG_BACKUP_COUNT', '5'))
+
+if LOG_FILE:
+    log_path = Path(LOG_FILE).expanduser().resolve()
+    if log_path == REPO_ROOT or REPO_ROOT in log_path.parents:
+        raise ImproperlyConfigured(
+            'LOG_FILE debe estar fuera del repositorio. Usa una ruta como '
+            '/var/log/aquatrack/aquatrack.log.'
+        )
+
+_log_handlers = {}
+_log_handler_names = []
+if DEBUG or not LOG_FILE:
+    _log_handlers['console'] = {
+        'class': 'logging.StreamHandler',
+        'formatter': 'verbose',
+        'level': LOG_LEVEL,
+    }
+    _log_handler_names.append('console')
+if LOG_FILE:
+    _log_handlers['file'] = {
+        'class': 'logging.handlers.RotatingFileHandler',
+        'filename': LOG_FILE,
+        'maxBytes': LOG_MAX_BYTES,
+        'backupCount': LOG_BACKUP_COUNT,
+        'formatter': 'verbose',
+        'level': LOG_LEVEL,
+        'encoding': 'utf-8',
+    }
+    _log_handler_names.append('file')
+
+LOGGING = {
+    'version': 1,
+    'disable_existing_loggers': False,
+    'formatters': {
+        'verbose': {
+            'format': '{asctime} {levelname} {name} {process:d} {thread:d} {message}',
+            'style': '{',
+        },
+    },
+    'handlers': _log_handlers,
+    'loggers': {
+        # Django registra los 5xx y las excepciones no controladas aquí.
+        'django.request': {
+            'handlers': _log_handler_names,
+            'level': 'ERROR',
+            'propagate': False,
+        },
+        'django.security': {
+            'handlers': _log_handler_names,
+            'level': 'ERROR',
+            'propagate': False,
+        },
+        'api': {
+            'handlers': _log_handler_names,
+            'level': LOG_LEVEL,
+            'propagate': False,
+        },
+    },
+    'root': {
+        'handlers': _log_handler_names,
+        'level': LOG_LEVEL,
+    },
+}
 
 INSTALLED_APPS = [
     'django.contrib.admin',

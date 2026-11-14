@@ -1,3 +1,5 @@
+import logging
+
 from rest_framework import serializers
 from django.contrib.auth import authenticate
 from rest_framework_simplejwt.tokens import RefreshToken
@@ -7,6 +9,8 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny
 
 from .models import Usuario
+
+logger = logging.getLogger(__name__)
 
 try:
     from django_ratelimit.decorators import ratelimit
@@ -35,12 +39,15 @@ def login_view(request):
     
     user = Usuario.objects.filter(email__iexact=email).order_by('pk').first()
     if user is None:
+        logger.warning('Login fallido: email=%s motivo=usuario_no_existe', email)
         return Response({'error': 'Credenciales inválidas'}, status=status.HTTP_401_UNAUTHORIZED)
     
     if not user.check_password(password):
+        logger.warning('Login fallido: email=%s motivo=credenciales_invalidas', email)
         return Response({'error': 'Credenciales inválidas'}, status=status.HTTP_401_UNAUTHORIZED)
     
     if not user.is_active:
+        logger.warning('Login fallido: email=%s motivo=usuario_inactivo', email)
         return Response({'error': 'Usuario desactivado'}, status=status.HTTP_401_UNAUTHORIZED)
     
     refresh = RefreshToken.for_user(user)

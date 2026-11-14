@@ -405,7 +405,7 @@ class DeportistaViewSet(viewsets.ModelViewSet):
                 'edad': edad,
             })
         except Exception:
-            logger.exception('Error en verificar-cedula para cedula=%s', request.query_params.get('cedula', ''))
+            logger.exception('Error en la verificación de cédula')
             raise
 
     @action(detail=True, methods=['get'])
