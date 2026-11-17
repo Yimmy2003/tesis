@@ -2651,21 +2651,33 @@ class MediaProtegidaTest(APITestCase):
         detalle = self.client.get(f'/api/deportistas/{self.deportista.id}/')
         self.assertEqual(detalle.status_code, status.HTTP_200_OK)
         self.assertNotIn('foto', detalle.data)
-        self.assertTrue(
-            detalle.data['foto_url'].endswith(
-                f'/api/deportistas/{self.deportista.id}/foto/'
-            )
+        self.assertEqual(
+            detalle.data['foto_url'],
+            f'/api/deportistas/{self.deportista.id}/foto/',
         )
         self.assertNotIn('/media/', detalle.data['foto_url'])
 
         pago = self.client.get(f'/api/pagos/{self.pago.id}/')
         self.assertEqual(pago.status_code, status.HTTP_200_OK)
-        self.assertTrue(
-            pago.data['comprobante_imagen'].endswith(
-                f'/api/pagos/{self.pago.id}/comprobante/'
-            )
+        self.assertEqual(
+            pago.data['comprobante_imagen'],
+            f'/api/pagos/{self.pago.id}/comprobante/',
         )
         self.assertNotIn('/media/', pago.data['comprobante_imagen'])
+
+    def test_logo_de_club_usa_url_relativa(self):
+        club = Club.objects.create(nombre='Club Media Test')
+        club.logo.save('logo.png', ContentFile(b'logo-publico'), save=True)
+        self.deportista.club = club
+        self.deportista.save(update_fields=['club'])
+
+        detalle = self.client.get(f'/api/deportistas/{self.deportista.id}/')
+        self.assertEqual(detalle.data['club_info']['logo_url'], club.logo.url)
+
+        club_response = self.client.get(f'/api/clubes/{club.id}/')
+        self.assertEqual(club_response.status_code, status.HTTP_200_OK)
+        self.assertEqual(club_response.data['logo_url'], club.logo.url)
+        self.assertTrue(club_response.data['logo_url'].startswith('/media/'))
 
 
 class SeedDatosPruebaGuardTest(TestCase):

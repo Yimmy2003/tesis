@@ -11,9 +11,8 @@ from .models import (
 )
 
 
-def _url_endpoint_media(request, nombre_url, pk):
-    url = reverse(nombre_url, kwargs={'pk': pk})
-    return request.build_absolute_uri(url) if request else url
+def _url_endpoint_media(nombre_url, pk):
+    return reverse(nombre_url, kwargs={'pk': pk})
 
 
 class OptionalBooleanField(serializers.BooleanField):
@@ -35,12 +34,7 @@ class ClubSerializer(serializers.ModelSerializer):
         return getattr(obj, '_deportistas_count', obj.deportistas.filter(activo=True).count())
 
     def get_logo_url(self, obj):
-        if obj.logo:
-            request = self.context.get('request')
-            if request:
-                return request.build_absolute_uri(obj.logo.url)
-            return obj.logo.url
-        return None
+        return obj.logo.url if obj.logo else None
 
 
 class ClubCreateSerializer(serializers.ModelSerializer):
@@ -231,7 +225,7 @@ class DeportistaSerializer(serializers.ModelSerializer):
     def get_foto_url(self, obj):
         if not obj.foto:
             return None
-        return _url_endpoint_media(self.context.get('request'), 'deportista-foto', obj.pk)
+        return _url_endpoint_media('deportista-foto', obj.pk)
 
     def get_ultima_asistencia(self, obj):
         cached = getattr(obj, '_prefetched_ultima_asistencia', None)
@@ -245,14 +239,10 @@ class DeportistaSerializer(serializers.ModelSerializer):
 
     def get_club_info(self, obj):
         if obj.club:
-            request = self.context.get('request')
-            logo_url = None
-            if obj.club.logo:
-                logo_url = request.build_absolute_uri(obj.club.logo.url) if request else obj.club.logo.url
             return {
                 'id': obj.club.id,
                 'nombre': obj.club.nombre,
-                'logo_url': logo_url,
+                'logo_url': obj.club.logo.url if obj.club.logo else None,
                 'es_liga_cantonal': getattr(obj.club, 'es_liga_cantonal', False),
             }
         return None
@@ -779,9 +769,7 @@ class PagoHistorialSerializer(serializers.ModelSerializer):
     def get_comprobante_imagen(self, obj):
         if not obj.comprobante_imagen:
             return None
-        return _url_endpoint_media(
-            self.context.get('request'), 'pagohistorial-comprobante', obj.pk
-        )
+        return _url_endpoint_media('pagohistorial-comprobante', obj.pk)
 
     def get_nombre_usuario(self, obj):
         return f"{obj.usuario.first_name} {obj.usuario.last_name}" if obj.usuario else None
