@@ -268,6 +268,8 @@ server {
 
     client_max_body_size 20M;
 
+    # Nginx sirve el frontend compilado. Las rutas de React Router que no
+    # existen como archivo caen a index.html (fallback SPA).
     root /opt/aquatrack/frontend/dist;
     index index.html;
 
@@ -275,12 +277,14 @@ server {
         try_files $uri $uri/ /index.html;
     }
 
+    # Solo la API y el admin se proxyfican a Gunicorn.
     location /api/ {
         proxy_pass http://aquatrack_app;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 120s;
     }
 
     location /admin/ {
@@ -311,6 +315,11 @@ server {
     location /protected-media/ {
         internal;
         alias /opt/aquatrack/backend/media/;
+
+        # Django ya envía X-Content-Type-Options, pero Nginx lo descarta al
+        # servir la redirección interna; hay que repetirlo aquí.
+        add_header X-Content-Type-Options nosniff always;
+
         access_log off;
     }
 
@@ -342,6 +351,8 @@ En producción, Django no sirve `MEDIA`: Nginx entrega los archivos públicos de
 
 El prefijo `/protected-media/` debe coincidir con `MEDIA_PROTECTED_URL` en `backend/core/settings.py`. Si se cambia en Django, actualízalo también en Nginx.
 
+En resumen, Nginx sirve el frontend compilado desde `frontend/dist` (con fallback a `index.html`), entrega `/static/` y la media pública de `/media/` desde disco, y solo proxyfica `/api/` y `/admin/` a Gunicorn. Las fotos y los comprobantes nunca se sirven directamente: pasan por los endpoints autenticados y por la location `internal`.
+
 Comprueba que el bloqueo funciona desde el servidor:
 
 ```bash
@@ -352,6 +363,16 @@ curl -I https://tudominio.com/media/comprobantes/ejemplo.jpg
 # Debe devolver 404: la location interna no es accesible directamente.
 curl -I https://tudominio.com/protected-media/deportistas/fotos/ejemplo.jpg
 ```
+
+Verifica también las cabeceras que Nginx devuelve al servir un archivo protegido vía `X-Accel-Redirect`:
+
+```bash
+curl -sD - -o /dev/null \
+  -H "Authorization: Bearer $ACCESS_TOKEN" \
+  https://tudominio.com/api/pagos/1/comprobante/
+```
+
+La respuesta debe incluir `200 OK`, un `Content-Type` de imagen, `Cache-Control: private, no-store` y `X-Content-Type-Options: nosniff`. El `add_header` de la location interna es necesario porque Nginx no conserva ese header cuando resuelve la redirección interna.
 
 ## 8. Por qué se usa SECURE_PROXY_SSL_HEADER
 
