@@ -462,3 +462,158 @@ No se registran contraseñas, tokens, cuerpos de peticiones ni números de cédu
 ```bash
 sudo systemctl restart aquatrack
 ```
+
+## 12. Respaldos de producción
+
+Los scripts están en `deploy/` y no asumen un servidor concreto: toda ruta y todo valor sensible se pasan por variables de entorno. Cada ejecución produce dos archivos con fecha en el nombre: un volcado lógico de MySQL (`mysqldump --single-transaction --routines --triggers --no-tablespaces`, comprimido con `gzip`) y un `tar.gz` del directorio `MEDIA_DIR`. `backup.sh` registra `OK` o `ERROR` en `BACKUP_LOG` y termina con código distinto de cero ante cualquier fallo, incluida la copia remota.
+
+### 12.1 Instalación y permisos
+
+Necesitas `mysql`/`mysqldump`, `gzip`, `tar`, `rsync` y `bash` en el servidor donde corra el respaldo. Crea un usuario sin login para la tarea y prepara los directorios:
+
+```bash
+sudo useradd --system --home-dir /nonexistent --shell /usr/sbin/nologin aquatrack-backup
+sudo install -d -m 750 -o root -g aquatrack-backup /etc/aquatrack
+sudo install -d -m 700 -o aquatrack-backup -g aquatrack-backup /var/backups/aquatrack
+sudo install -d -m 750 -o www-data -g www-data /var/log/aquatrack
+sudo usermod -aG www-data aquatrack-backup
+```
+
+Copia el archivo de opciones de MySQL desde una fuente segura, sin mostrar su contenido, y verifica los permisos:
+
+```bash
+sudo install -m 600 /dev/null /etc/aquatrack/mysql-backup.cnf
+sudo editor /etc/aquatrack/mysql-backup.cnf
+stat -c '%a %U:%G %n' /etc/aquatrack/mysql-backup.cnf
+```
+
+Contenido esperado (sustituye los marcadores por los valores reales):
+
+```ini
+[client]
+user=aquatrack_backup
+password=<contraseña-del-usuario-de-respaldo>
+host=127.0.0.1
+port=3306
+```
+
+Si el usuario de respaldo es distinto del de la aplicación, crea sus privilegios desde la consola administrativa de MySQL. La verificación necesita poder crear y borrar su base temporal:
+
+```sql
+CREATE USER 'aquatrack_backup'@'localhost' IDENTIFIED BY '<contraseña-segura>';
+GRANT SELECT, SHOW VIEW, TRIGGER, EXECUTE, LOCK TABLES ON aquatrack.* TO 'aquatrack_backup'@'localhost';
+GRANT ALL PRIVILEGES ON `aquatrack_verify_*`.* TO 'aquatrack_backup'@'localhost';
+FLUSH PRIVILEGES;
+```
+
+Ajusta los permisos de los scripts y guarda la configuración fuera del repositorio:
+
+```bash
+sudo chmod 755 /opt/aquatrack/deploy/*.sh
+sudo install -m 600 /dev/null /etc/aquatrack/backup.env
+sudo editor /etc/aquatrack/backup.env
+```
+
+```dotenv
+MYSQL_DEFAULTS_FILE=/etc/aquatrack/mysql-backup.cnf
+MEDIA_DIR=/opt/aquatrack/backend/media
+BACKUP_DIR=/var/backups/aquatrack
+DB_NAME=aquatrack
+KEEP_DAILY=7
+KEEP_WEEKLY=4
+BACKUP_LOG=/var/log/aquatrack/backup.log
+```
+
+Resumen de permisos y variables:
+
+- `mysql-backup.cnf` y `backup.env`: `600`, propiedad del usuario de respaldo o de `root`. Los scripts rechazan el archivo de opciones si no tiene `600`.
+- `BACKUP_DIR`, `daily/` y `weekly/`: `700`, propiedad del usuario de respaldo. Los archivos resultantes quedan con `600` gracias a `umask 077`.
+- `BACKUP_LOG`: `600`. La salida de los scripts también va al journal de systemd o al archivo que indique cron.
+- Los scripts: `755`. `MEDIA_DIR` debe ser legible por el usuario de respaldo (pertenecer al grupo `www-data` o tener permisos equivalentes).
+- `MYSQL_DEFAULTS_FILE` y `MEDIA_DIR` son obligatorios. `BACKUP_DIR`, `DB_NAME`, `KEEP_DAILY`, `KEEP_WEEKLY` y `BACKUP_LOG` tienen valores por defecto y se pueden sobrescribir.
+- `KEEP_DAILY` conserva las N instantáneas más recientes en `daily/` y `KEEP_WEEKLY` las M más recientes en `weekly/`. Una instantánea es el par SQL + media; la copia semanal se crea la primera vez que aparece una semana ISO nueva y se eliminan las más antiguas al superar M.
+- `TARGET_DB` (para `restore.sh`) es la base destino; por defecto vale `DB_NAME`. `VERIFY_DB` y `KEY_TABLES` configuran la verificación.
+
+Prueba manual antes de programarla:
+
+```bash
+sudo -u aquatrack-backup env \
+  MYSQL_DEFAULTS_FILE=/etc/aquatrack/mysql-backup.cnf \
+  MEDIA_DIR=/opt/aquatrack/backend/media \
+  BACKUP_DIR=/var/backups/aquatrack \
+  DB_NAME=aquatrack \
+  /opt/aquatrack/deploy/backup.sh
+```
+
+### 12.2 Programación: systemd timer o cron
+
+Instala los ejemplos de `deploy/`. El timer dispara `backup.sh` todos los días a las **02:00 de Guayaquil** (`America/Guayaquil`, UTC-5 sin horario de verano) y `Persistent=true` recupera ejecuciones perdidas si el servidor estaba apagado:
+
+```bash
+sudo install -m 644 /opt/aquatrack/deploy/aquatrack-backup.service \
+                    /opt/aquatrack/deploy/aquatrack-backup.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now aquatrack-backup.timer
+systemctl list-timers aquatrack-backup.timer
+```
+
+Equivalente con cron para el usuario de respaldo, tomado de `deploy/crontab.example`:
+
+```bash
+sudo -u aquatrack-backup crontab /opt/aquatrack/deploy/crontab.example
+```
+
+El archivo define `CRON_TZ` y `TZ` para cubrir implementaciones de cron que usan una u otra, y luego carga `backup.env` antes de llamar al script. Si prefieres `/etc/cron.d`, agrega el campo de usuario (`aquatrack-backup`) entre la expresión horaria y el comando. No actives el timer y cron a la vez para la misma copia.
+
+### 12.3 Copia fuera del servidor
+
+Define `REMOTE_DEST` en `backup.env` para enviar el resultado por `rsync` sobre SSH después de generar la copia local:
+
+```dotenv
+REMOTE_DEST=backup@servidor-de-almacenamiento:/srv/respaldos/aquatrack
+```
+
+Prepara una clave SSH sin frase de paso para el usuario de respaldo, con permisos `600`, y restringe la cuenta remota a ese directorio. Usa un servidor o almacenamiento distinto del que ejecuta la aplicación: una copia en el mismo disco no protege contra fallo de hardware, cifrado por ransomware o borrado accidental. Si necesitas otro puerto, configúralo en `~/.ssh/config` del usuario de respaldo.
+
+`rsync` se ejecuta con `--delete`: el destino refleja exactamente `BACKUP_DIR`, de modo que la rotación local también se aplica remoto. Por eso el destino debe ser un directorio dedicado exclusivamente a estos respaldos. Si no defines `REMOTE_DEST`, no se intenta copia remota y el aviso no aparece en el log.
+
+### 12.4 Restauración
+
+`restore.sh` solo restaura en una base **previamente creada y vacía**. Antes de tocar nada, comprueba que la base existe, que no contiene tablas y pide confirmación explícita: hay que escribir `RESTAURAR`. Sin esa entrada, o con cualquier otra respuesta, termina con código distinto de cero y no modifica la base. Nunca lo apuntes a la base de producción.
+
+```bash
+sudo mysql -e "CREATE DATABASE aquatrack_restore CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+sudo mysql -e "GRANT ALL PRIVILEGES ON aquatrack_restore.* TO 'aquatrack_backup'@'localhost';"
+sudo -u aquatrack-backup env \
+  MYSQL_DEFAULTS_FILE=/etc/aquatrack/mysql-backup.cnf \
+  BACKUP_DIR=/var/backups/aquatrack \
+  TARGET_DB=aquatrack_restore \
+  /opt/aquatrack/deploy/restore.sh /var/backups/aquatrack/daily/<fecha>_<hora>
+```
+
+El argumento es opcional: acepta un directorio de instantánea o un archivo `db-*.sql.gz`; si se omite, usa el respaldo diario más reciente. Para volver a producción, detén Gunicorn, restaura en la base real y vuelve a iniciar; hazlo solo después de haber verificado la copia.
+
+### 12.5 Verificación automática
+
+`verify-backup.sh` toma el último respaldo, lo restaura en una base temporal (`VERIFY_DB`, distinta de `DB_NAME`), compara los conteos de las tablas clave con la base de referencia y borra la temporal al terminar, incluso si falla. Las tablas por defecto son `api_persona`, `api_usuario`, `api_club`, `api_deportista`, `api_pagohistorial`, `api_asistencia`, `api_socio`, `api_competencia` y `django_migrations`; puedes cambiar la lista con `KEY_TABLES`.
+
+```bash
+sudo -u aquatrack-backup env \
+  MYSQL_DEFAULTS_FILE=/etc/aquatrack/mysql-backup.cnf \
+  BACKUP_DIR=/var/backups/aquatrack \
+  DB_NAME=aquatrack \
+  /opt/aquatrack/deploy/verify-backup.sh
+```
+
+Prueba la restauración **una vez por semana** con este comando y **antes de cada migración o actualización importante**. Además, una vez al mes, ejecuta una restauración completa en otro entorno y comprueba que la aplicación inicia y que los archivos de `MEDIA_DIR` están presentes. Si la base de referencia cambió después del último respaldo, los conteos pueden diferir legítimamente: eso indica que la copia está desactualizada y debes generar una nueva antes de repetir la prueba.
+
+### 12.6 Qué no se debe guardar en el repositorio
+
+El repositorio contiene solo los scripts y los ejemplos de configuración. No subas, ni siquiera "temporalmente":
+
+- `backend/.env`, `backend/.env.mysql`, `/etc/aquatrack/backup.env`, `/etc/aquatrack/mysql-backup.cnf`, claves SSH ni certificados.
+- Volcados `.sql`/`.sql.gz`, archivos `media-*.tar.gz`, ni directorios de respaldos.
+- `backend/media/`, `backend/staticfiles/`, `backend/db.sqlite3`, `respaldo-sesion-*.json` ni logs.
+- `node_modules/`, `dist/` ni entornos virtuales.
+
+`.gitignore` ya cubre varios de estos patrones, pero eso no sustituye la revisión antes de `git add`. Guarda las copias y sus credenciales fuera del árbol de trabajo, en los directorios con permisos restringidos descritos arriba.
