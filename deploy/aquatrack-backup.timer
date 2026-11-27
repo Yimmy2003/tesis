@@ -1,0 +1,10 @@
+[Unit]
+Description=AquaTrack - respaldo diario a las 02:00 (America/Guayaquil)
+
+[Timer]
+OnCalendar=*-*-* 02:00:00 America/Guayaquil
+Persistent=true
+Unit=aquatrack-backup.service
+
+[Install]
+WantedBy=timers.target

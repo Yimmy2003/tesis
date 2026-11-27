@@ -1,0 +1,3 @@
+CRON_TZ=America/Guayaquil
+TZ=America/Guayaquil
+0 2 * * * /bin/bash -c 'set -a; . /etc/aquatrack/backup.env; set +a; /opt/aquatrack/deploy/backup.sh' >> /var/log/aquatrack/backup-cron.log 2>&1

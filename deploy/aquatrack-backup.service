@@ -1,0 +1,11 @@
+[Unit]
+Description=AquaTrack - respaldo de MySQL y /media
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=aquatrack-backup
+Group=aquatrack-backup
+EnvironmentFile=/etc/aquatrack/backup.env
+ExecStart=/opt/aquatrack/deploy/backup.sh
