@@ -8,6 +8,15 @@ import { useStopwatch } from '../hooks/useStopwatch';
 import { StopwatchDisplay } from '../components/ui/StopwatchDisplay';
 import { StopwatchControls } from '../components/ui/StopwatchControls';
 
+interface ApiError {
+  response?: {
+    data?: {
+      tiempo_segundos?: string[];
+      detail?: string;
+    };
+  };
+}
+
 const estilos = ['libre', 'espalda', 'mariposa', 'pecho'] as const;
 type TabType = 'cronometro' | 'manual';
 
@@ -57,9 +66,10 @@ export function TiemposPage() {
         addToast('Tiempo registrado exitosamente', 'success');
         setTimeout(() => setShowSuccess(false), 3000);
       },
-      onError: (error: any) => {
-        const msg = error?.response?.data?.tiempo_segundos?.[0]
-          || error?.response?.data?.detail
+      onError: (error: unknown) => {
+        const apiError = error as ApiError;
+        const msg = apiError?.response?.data?.tiempo_segundos?.[0]
+          || apiError?.response?.data?.detail
           || 'Error al registrar el tiempo';
         setErrorMsg(msg);
         addToast(msg, 'error');
@@ -93,9 +103,10 @@ export function TiemposPage() {
         addToast('Tiempo registrado exitosamente', 'success');
         setTimeout(() => setShowSuccess(false), 3000);
       },
-      onError: (error: any) => {
-        const msg = error?.response?.data?.tiempo_segundos?.[0]
-          || error?.response?.data?.detail
+      onError: (error: unknown) => {
+        const apiError = error as ApiError;
+        const msg = apiError?.response?.data?.tiempo_segundos?.[0]
+          || apiError?.response?.data?.detail
           || 'Error al registrar el tiempo';
         setErrorMsg(msg);
         addToast(msg, 'error');
@@ -154,7 +165,7 @@ export function TiemposPage() {
             className="w-full p-3 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
           >
             <option value={0}>Seleccionar...</option>
-            {deportistas?.map((d: any) => (
+            {deportistas?.map((d: Deportista) => (
               <option key={d.id} value={d.id}>
                 {d.nombre} {d.apellido}
               </option>

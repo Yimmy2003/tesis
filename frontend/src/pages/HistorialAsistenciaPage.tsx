@@ -2,6 +2,7 @@ import { useState, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { asistenciaService, clubService, horarioService } from '../services/api';
 import { downloadCSV } from '../utils/csv';
+import type { Club } from '../types';
 
 export function HistorialAsistenciaPage() {
   const [clubesSeleccionados, setClubesSeleccionados] = useState<number[]>([]);
@@ -99,7 +100,7 @@ export function HistorialAsistenciaPage() {
       <div className="bg-white p-4 rounded-lg shadow-sm border border-slate-200">
         <label className="block text-sm font-medium text-slate-700 mb-2">Clubes *</label>
         <div className="flex flex-wrap gap-2">
-          {clubes.map((c: any) => (
+          {clubes.map((c: Club) => (
             <button
               key={c.id}
               onClick={() => toggleClub(c.id)}

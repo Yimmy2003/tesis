@@ -49,6 +49,7 @@ export function SearchableSelect({
   }, [options, query]);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setHighlightIndex(-1);
   }, [query]);
 

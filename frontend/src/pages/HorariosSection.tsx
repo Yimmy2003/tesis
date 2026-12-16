@@ -47,17 +47,27 @@ export function HorariosSection() {
     queryClient.invalidateQueries({ queryKey: ['deportistas'] });
   };
 
+  interface ApiError {
+    response?: {
+      data?: {
+        detail?: string;
+        lunes?: string[];
+        hora?: string[];
+      };
+    };
+  }
+
   const guardarMutation = useMutation({
     mutationFn: (payload: Partial<Horario>) => {
       if (editando) return horarioService.update(editando.id, payload);
-      return horarioService.create(payload as never);
+      return horarioService.create(payload as Omit<Horario, 'id' | 'dias_semana' | 'nombre'>);
     },
     onSuccess: () => {
       invalidar();
       setModalAbierto(false);
       addToast(editando ? 'Horario actualizado' : 'Horario creado', 'success');
     },
-    onError: (err: any) => {
+    onError: (err: ApiError) => {
       const detail = err?.response?.data?.detail || err?.response?.data?.lunes?.[0] || err?.response?.data?.hora?.[0];
       addToast(detail || 'Error al guardar el horario', 'error');
     },
@@ -79,7 +89,7 @@ export function HorariosSection() {
       setEliminando(null);
       addToast('Horario eliminado', 'success');
     },
-    onError: (err: any) => {
+    onError: (err: ApiError) => {
       setEliminando(null);
       const detail = err?.response?.data?.detail || err?.response?.data;
       addToast(typeof detail === 'string' ? detail : 'Error al eliminar el horario', 'error');
@@ -98,7 +108,7 @@ export function HorariosSection() {
       hora: h.hora.slice(0, 5),
       etiqueta: h.etiqueta || '',
       activo: h.activo,
-      dias: DIA_FIELDS.reduce((acc, d) => ({ ...acc, [d]: (h as any)[d] }), {}),
+      dias: DIA_FIELDS.reduce((acc, d) => ({ ...acc, [d]: h[d as keyof typeof h] }), {}),
     });
     setModalAbierto(true);
   };
@@ -117,12 +127,12 @@ export function HorariosSection() {
       addToast('Seleccioná al menos un día de la semana', 'error');
       return;
     }
-    const payload: any = {
+    const payload: Partial<Horario> = {
       hora: form.hora,
       etiqueta: form.etiqueta,
       activo: form.activo,
     };
-    DIA_FIELDS.forEach((d) => (payload[d] = form.dias[d]));
+    DIA_FIELDS.forEach((d) => { (payload as Record<string, boolean>)[d] = form.dias[d]; });
     guardarMutation.mutate(payload);
   };
 
@@ -202,7 +212,7 @@ export function HorariosSection() {
 
               <div className="mt-3 flex flex-wrap gap-1.5">
                 {DIAS.map((dia, i) => {
-                  const activoDia = (h as any)[DIA_FIELDS[i]];
+                  const activoDia = h[DIA_FIELDS[i] as keyof typeof h];
                   return (
                     <span
                       key={dia}

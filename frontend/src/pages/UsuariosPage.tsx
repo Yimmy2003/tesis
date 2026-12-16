@@ -17,6 +17,15 @@ interface FormData {
   fecha_ingreso: string;
 }
 
+interface UsuarioPayload {
+  email: string;
+  first_name?: string;
+  last_name?: string;
+  rol: 'admin' | 'profesor';
+  password?: string;
+  fecha_ingreso?: string;
+}
+
 const initialFormData: FormData = {
   email: '', first_name: '', last_name: '',
   rol: 'profesor', password: '', fecha_ingreso: '',
@@ -42,13 +51,15 @@ export function UsuariosPage() {
 
   const createMutation = useMutation({
     mutationFn: (data: FormData) => {
-      const payload: Record<string, unknown> = {};
-      Object.entries(data).forEach(([key, value]) => {
-        if (value !== '' && value !== undefined && value !== null) {
-          payload[key] = value;
-        }
-      });
-      return usuarioService.create(payload as any);
+      const payload: UsuarioPayload = {
+        email: data.email,
+        rol: data.rol,
+      };
+      if (data.first_name) payload.first_name = data.first_name;
+      if (data.last_name) payload.last_name = data.last_name;
+      if (data.password) payload.password = data.password;
+      if (data.fecha_ingreso) payload.fecha_ingreso = data.fecha_ingreso;
+      return usuarioService.create(payload);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['usuarios'] });

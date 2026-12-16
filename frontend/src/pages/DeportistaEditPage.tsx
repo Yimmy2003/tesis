@@ -113,6 +113,7 @@ export function DeportistaEditPage() {
 
   useEffect(() => {
     if (deportista) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setFormData({
         nombre: deportista.nombre,
         apellido: deportista.apellido,

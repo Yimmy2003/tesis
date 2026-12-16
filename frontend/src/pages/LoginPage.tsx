@@ -3,6 +3,15 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { Watermark } from '../components/Watermark';
 
+interface ApiError {
+  response?: {
+    data?: {
+      error?: string;
+      detail?: string;
+    };
+  };
+}
+
 export function LoginPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -19,8 +28,9 @@ export function LoginPage() {
     try {
       await login(email, password);
       navigate('/');
-    } catch (err: any) {
-      const errorMessage = err.response?.data?.error || err.response?.data?.detail || 'Error al iniciar sesión';
+    } catch (err) {
+      const apiError = err as ApiError;
+      const errorMessage = apiError.response?.data?.error || apiError.response?.data?.detail || 'Error al iniciar sesión';
       setError(errorMessage);
     } finally {
       setLoading(false);

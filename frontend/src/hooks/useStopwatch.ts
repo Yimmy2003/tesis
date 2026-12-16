@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback } from 'react';
+import { useState, useRef, useCallback, useEffect } from 'react';
 
 type StopwatchStatus = 'idle' | 'running' | 'paused';
 
@@ -18,30 +18,43 @@ export function useStopwatch() {
   const startTimeRef = useRef<number>(0);
   const accumulatedRef = useRef<number>(0);
   const rafRef = useRef<number>(0);
+  const tickRef = useRef<((now: number) => void) | null>(null);
+
+  const reset = useCallback(() => {
+    if (rafRef.current) cancelAnimationFrame(rafRef.current);
+    setElapsed(0);
+    accumulatedRef.current = 0;
+    startTimeRef.current = 0;
+    setStatus('idle');
+  }, []);
 
   const tick = useCallback((now: number) => {
     const delta = now - startTimeRef.current;
     setElapsed(accumulatedRef.current + delta);
-    rafRef.current = requestAnimationFrame(tick);
+    rafRef.current = requestAnimationFrame(tickRef.current!);
   }, []);
+
+  useEffect(() => {
+    tickRef.current = tick;
+  }, [tick]);
 
   const start = useCallback(() => {
     if (status === 'running') return;
     startTimeRef.current = performance.now();
-    rafRef.current = requestAnimationFrame(tick);
+    rafRef.current = requestAnimationFrame(tickRef.current!);
     setStatus('running');
-  }, [status, tick]);
+  }, [status]);
 
   const pause = useCallback(() => {
     if (status !== 'running') return;
-    cancelAnimationFrame(rafRef.current);
+    if (rafRef.current) cancelAnimationFrame(rafRef.current);
     accumulatedRef.current += performance.now() - startTimeRef.current;
     setStatus('paused');
   }, [status]);
 
   const stop = useCallback((): number => {
     if (status === 'idle') return 0;
-    cancelAnimationFrame(rafRef.current);
+    if (rafRef.current) cancelAnimationFrame(rafRef.current);
     let finalElapsed = accumulatedRef.current;
     if (status === 'running') {
       finalElapsed += performance.now() - startTimeRef.current;
@@ -49,15 +62,7 @@ export function useStopwatch() {
     const seconds = parseFloat((finalElapsed / 1000).toFixed(2));
     reset();
     return seconds;
-  }, [status]);
-
-  const reset = useCallback(() => {
-    cancelAnimationFrame(rafRef.current);
-    setElapsed(0);
-    accumulatedRef.current = 0;
-    startTimeRef.current = 0;
-    setStatus('idle');
-  }, []);
+  }, [status, reset]);
 
   return {
     elapsed,

@@ -9,7 +9,7 @@ import type { Socio, Club } from '../types';
 export function SociosPage() {
   const [search, setSearch] = useState('');
   const [filtroEstado, setFiltroEstado] = useState<string>('todos');
-  const [filtroClub, setFiltroClub] = useState<number | ''>('');
+  const [filtroClub, setFiltroClub] = useState<string>('');
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { addToast } = useToast();
@@ -27,7 +27,7 @@ export function SociosPage() {
   const { data: socios, isLoading } = useQuery({
     queryKey: ['socios', filtroEstado, filtroClub],
     queryFn: () => {
-      const params: Record<string, any> = {};
+      const params: Record<string, string> = {};
       if (filtroEstado === 'activos') params.activo = 'true';
       else if (filtroEstado === 'inactivos') params.activo = 'false';
       if (filtroClub) params.club_id = filtroClub;
@@ -73,12 +73,12 @@ export function SociosPage() {
         />
         <select
           value={filtroClub}
-          onChange={(e) => setFiltroClub(e.target.value ? Number(e.target.value) : '')}
+          onChange={(e) => setFiltroClub(e.target.value)}
           className="p-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
         >
           <option value="">Todos los clubes</option>
           {clubes.map((club: Club) => (
-            <option key={club.id} value={club.id}>{club.nombre}</option>
+            <option key={club.id} value={String(club.id)}>{club.nombre}</option>
           ))}
         </select>
         <select

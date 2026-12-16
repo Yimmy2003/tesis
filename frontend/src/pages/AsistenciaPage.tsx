@@ -12,10 +12,12 @@ function hoyLocal(): string {
 }
 
 const DIA_FIELDS_JS = ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado'] as const;
+type DiaSemana = typeof DIA_FIELDS_JS[number];
 
 function horarioAplicaElDia(horario: Horario, fecha: string): boolean {
   const d = new Date(`${fecha}T12:00:00`);
-  return (horario as any)[DIA_FIELDS_JS[d.getDay()]];
+  const dia = DIA_FIELDS_JS[d.getDay()];
+  return (horario as Record<DiaSemana, boolean>)[dia];
 }
 
 export function AsistenciaPage() {
@@ -39,6 +41,9 @@ export function AsistenciaPage() {
     queryFn: () => horarioService.getAll({ activo: 'true' }).then((r) => r.data),
   });
 
+  const [excepciones, setExcepciones] = useState<Record<number, Deportista>>({});
+  const [registros, setRegistros] = useState<Record<number, { presente: boolean; observaciones: string; esExcepcion: boolean }>>({});
+
   const horariosDisponibles = useMemo(
     () => horarios.filter((h) => horarioAplicaElDia(h, fechaSeleccionada)),
     [horarios, fechaSeleccionada]
@@ -46,9 +51,13 @@ export function AsistenciaPage() {
 
   useEffect(() => {
     if (!horariosDisponibles.some((h) => h.id === horarioSeleccionado)) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setHorarioSeleccionado(null);
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setRegistros({});
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setGuardado(false);
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setMarcarTodos(false);
     }
   }, [horariosDisponibles, horarioSeleccionado]);
@@ -58,8 +67,6 @@ export function AsistenciaPage() {
     queryFn: () => deportivoService.porHorario(horarioSeleccionado as number).then((r) => r.data),
     enabled: !!horarioSeleccionado,
   });
-
-  const [excepciones, setExcepciones] = useState<Record<number, Deportista>>({});
 
   const { data: asistenciasExistentes = [] } = useQuery({
     queryKey: ['asistencias', fechaSeleccionada, horarioSeleccionado],
@@ -71,12 +78,14 @@ export function AsistenciaPage() {
     enabled: !!horarioSeleccionado,
   });
 
-  const [registros, setRegistros] = useState<Record<number, { presente: boolean; observaciones: string; esExcepcion: boolean }>>({});
-
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setExcepciones({});
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setRegistros({});
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setGuardado(false);
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setMarcarTodos(false);
   }, [horarioSeleccionado, fechaSeleccionada]);
 
@@ -96,7 +105,8 @@ export function AsistenciaPage() {
     queryKey: ['deportistas', 'buscar', busqueda],
     queryFn: async () => {
       const r = await deportivoService.getAll({ activo: 'true', buscar: busqueda });
-      const data = (r.data as any)?.results || r.data;
+      const responseData = r.data as { results?: Deportista[] } | Deportista[];
+      const data = 'results' in responseData ? responseData.results : responseData;
       return Array.isArray(data) ? data : [];
     },
     enabled: busqueda.trim().length >= 2,
@@ -133,14 +143,18 @@ export function AsistenciaPage() {
       asistenciasExistentes.forEach((a: Asistencia) => {
         map[a.deportista] = { presente: a.presente, observaciones: a.observaciones, esExcepcion: false };
       });
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setRegistros(map);
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setGuardado(true);
     } else if (horarioSeleccionado) {
       const map: Record<number, { presente: boolean; observaciones: string; esExcepcion: boolean }> = {};
-      deportistasPrecargados.forEach((d: any) => {
+      deportistasPrecargados.forEach((d: Deportista) => {
         map[d.id] = { presente: false, observaciones: '', esExcepcion: false };
       });
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setRegistros(map);
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setGuardado(false);
     }
   }, [asistenciasExistentes, deportistasPrecargados, horarioSeleccionado]);
@@ -190,7 +204,7 @@ export function AsistenciaPage() {
 
   const guardarMutation = useMutation({
     mutationFn: () => {
-      const payload = deportistasEnLista.map((d: any) => ({
+      const payload = deportistasEnLista.map((d: Deportista) => ({
         deportista: d.id,
         presente: registros[d.id]?.presente || false,
         observaciones: registros[d.id]?.observaciones || '',
@@ -202,7 +216,7 @@ export function AsistenciaPage() {
       setGuardado(true);
       addToast(`Asistencia guardada: ${res.data.registros_creados} registros`, 'success');
     },
-    onError: (err: any) => {
+    onError: (err: { response?: { data?: { horario?: string[]; fecha?: string[] } } }) => {
       const detail = err?.response?.data?.horario?.[0] || err?.response?.data?.fecha?.[0];
       addToast(detail || 'Error al guardar la asistencia', 'error');
     },
@@ -210,7 +224,7 @@ export function AsistenciaPage() {
 
   const horarioActual = horarios.find((h) => h.id === horarioSeleccionado);
 
-  const getClubInfo = (clubId: number) => clubes.find((c: any) => c.id === clubId);
+  const getClubInfo = (clubId: number) => clubes.find((c: { id: number }) => c.id === clubId);
 
   return (
     <div className="space-y-4">
@@ -407,7 +421,7 @@ export function AsistenciaPage() {
                             setMarcarTodos(nuevoEstado);
                             setGuardado(false);
                             const nuevosRegistros: Record<number, { presente: boolean; observaciones: string; esExcepcion: boolean }> = {};
-                            deportistasFiltrados.forEach((d: any) => {
+                            deportistasFiltrados.forEach((d: Deportista) => {
                               nuevosRegistros[d.id] = {
                                 presente: nuevoEstado,
                                 observaciones: registros[d.id]?.observaciones || '',
@@ -424,7 +438,7 @@ export function AsistenciaPage() {
                     </div>
 
                     <div className="divide-y divide-slate-100">
-                      {deps.map((d: any) => {
+                      {deps.map((d: Deportista) => {
                         const registro = registros[d.id];
                         const estaPresente = registro?.presente || false;
                         return (

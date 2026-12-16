@@ -5,6 +5,7 @@ import { deportivoService, clubService } from '../services/api';
 import { useAuth } from '../hooks/useAuth';
 import { useToast } from '../hooks/useToast';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
+import type { Deportista } from '../types';
 
 const categorias = ['6', '7', '8', '9', '10', '11', '12', '13-14', '15-17', '18-24', '25+', 'novato'];
 
@@ -52,7 +53,7 @@ export function DeportistasPage() {
     queryFn: () => clubService.getActivos().then((r) => r.data),
   });
 
-  const deportistas = (response as any)?.results || (response as any) || [];
+  const deportistas: Deportista[] = Array.isArray(response) ? response : (response?.results ?? []);
 
   const setNovatoMutation = useMutation({
     mutationFn: ({ id, action }: { id: number; action: 'asignar' | 'quitar' | 'promover' }) =>
@@ -80,7 +81,7 @@ export function DeportistasPage() {
   });
 
   const filterDeportistas = deportistas?.filter(
-    (d: any) =>
+    (d: Deportista) =>
       d.nombre.toLowerCase().includes(search.toLowerCase()) ||
       d.apellido.toLowerCase().includes(search.toLowerCase())
   );
@@ -158,7 +159,7 @@ export function DeportistasPage() {
             </tr>
           </thead>
           <tbody>
-            {filterDeportistas?.map((d: any) => (
+            {filterDeportistas?.map((d: Deportista) => (
               <tr key={d.id} className={`border-t border-slate-100 hover:bg-slate-50 ${!d.activo ? 'opacity-60' : ''}`}>
                 <td className="p-3">
                   <div className="font-medium text-slate-800">{d.nombre} {d.apellido}</div>
@@ -268,7 +269,7 @@ export function DeportistasPage() {
         </table>
 
         <div className="sm:hidden divide-y divide-slate-100">
-          {filterDeportistas?.map((d: any) => (
+          {filterDeportistas?.map((d: Deportista) => (
             <div key={d.id} className={`p-4 space-y-2 ${!d.activo ? 'opacity-60' : ''}`}>
               <div className="flex items-start justify-between">
                 <div>

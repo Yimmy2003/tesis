@@ -5,6 +5,27 @@ import { socioService, clubService, deportivoService, unwrapList } from '../serv
 import { useToast } from '../hooks/useToast';
 import type { Club, Deportista } from '../types';
 
+interface SocioPayload {
+  nombre: string;
+  apellido: string;
+  fecha_nacimiento: string;
+  numero_documento: string;
+  email: string;
+  telefono: string;
+  direccion: string;
+  club_id?: number;
+  deportistas?: { deportista_id: number; tipo_responsabilidad: string; es_principal: boolean }[];
+}
+
+interface ApiError {
+  response?: {
+    data?: {
+      detail?: string;
+      message?: string;
+    };
+  };
+}
+
 export function SocioFormPage() {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -22,7 +43,7 @@ export function SocioFormPage() {
     direccion: '',
   });
 
-  const [clubId, setClubId] = useState<number | ''>('');
+  const [clubId, setClubId] = useState<number | null>(null);
   const [deportistasAsociados, setDeportistasAsociados] = useState<Array<{
     deportista_id: number;
     tipo_responsabilidad: string;
@@ -47,6 +68,7 @@ export function SocioFormPage() {
 
   useEffect(() => {
     if (socio) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setForm({
         nombre: socio.nombre,
         apellido: socio.apellido,
@@ -60,7 +82,7 @@ export function SocioFormPage() {
         setClubId(socio.clubes[0].id);
       }
       if (socio.deportistas_asociados) {
-        setDeportistasAsociados(socio.deportistas_asociados.map((d: any) => ({
+        setDeportistasAsociados(socio.deportistas_asociados.map((d: { id: number; tipo_responsabilidad: string; es_principal: boolean }) => ({
           deportista_id: d.id,
           tipo_responsabilidad: d.tipo_responsabilidad,
           es_principal: d.es_principal,
@@ -70,37 +92,27 @@ export function SocioFormPage() {
   }, [socio]);
 
   const createMutation = useMutation({
-    mutationFn: (data: typeof form & { club_id?: number | ''; deportistas?: typeof deportistasAsociados }) => {
-      const payload: any = { ...data };
-      if (data.club_id) payload.club_id = data.club_id;
-      if (data.deportistas && data.deportistas.length > 0) payload.deportistas = data.deportistas;
-      return socioService.create(payload);
-    },
+    mutationFn: (data: SocioPayload) => socioService.create(data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['socios'] });
       addToast('Socio creado correctamente', 'success');
       navigate('/socios');
     },
-    onError: (error: any) => {
+    onError: (error: ApiError) => {
       const msg = error.response?.data?.detail || error.response?.data?.message || 'Error al crear socio';
       addToast(msg, 'error');
     },
   });
 
   const updateMutation = useMutation({
-    mutationFn: (data: typeof form & { club_id?: number | ''; deportistas?: typeof deportistasAsociados }) => {
-      const payload: any = { ...data };
-      if (data.club_id) payload.club_id = data.club_id;
-      if (data.deportistas && data.deportistas.length > 0) payload.deportistas = data.deportistas;
-      return socioService.update(Number(id), payload);
-    },
+    mutationFn: (data: SocioPayload) => socioService.update(Number(id), data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['socios'] });
       queryClient.invalidateQueries({ queryKey: ['socio', id] });
       addToast('Socio actualizado correctamente', 'success');
       navigate(`/socios/${id}`);
     },
-    onError: (error: any) => {
+    onError: (error: ApiError) => {
       const msg = error.response?.data?.detail || error.response?.data?.message || 'Error al actualizar socio';
       addToast(msg, 'error');
     },
@@ -108,7 +120,7 @@ export function SocioFormPage() {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const payload = { ...form, club_id: clubId, deportistas: deportistasAsociados };
+    const payload = { ...form, club_id: clubId ?? undefined, deportistas: deportistasAsociados };
     if (isEdit) {
       updateMutation.mutate(payload);
     } else {
@@ -127,7 +139,7 @@ export function SocioFormPage() {
     setDeportistasAsociados(deportistasAsociados.filter((_, i) => i !== index));
   };
 
-  const actualizarDeportista = (index: number, campo: string, valor: any) => {
+  const actualizarDeportista = (index: number, campo: string, valor: string | number | boolean) => {
     const nuevos = [...deportistasAsociados];
     nuevos[index] = { ...nuevos[index], [campo]: valor };
     setDeportistasAsociados(nuevos);
@@ -227,8 +239,8 @@ export function SocioFormPage() {
         <div>
           <h3 className="text-sm font-semibold text-slate-700 mb-3 uppercase tracking-wide">Club</h3>
           <select
-            value={clubId}
-            onChange={(e) => setClubId(e.target.value ? Number(e.target.value) : '')}
+            value={clubId ?? ''}
+            onChange={(e) => setClubId(e.target.value ? Number(e.target.value) : null)}
             className="w-full p-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
           >
             <option value="">Seleccionar club...</option>

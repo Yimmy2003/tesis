@@ -32,7 +32,10 @@ export function ConfirmModal({
   const [confirmText, setConfirmText] = useState('');
 
   useEffect(() => {
-    if (!show) setConfirmText('');
+    if (!show) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setConfirmText('');
+    }
   }, [show]);
 
   const isConfirmed = !requireConfirmationText || confirmText.toLowerCase().trim() === 'confirmar';

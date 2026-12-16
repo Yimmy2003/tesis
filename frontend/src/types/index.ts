@@ -62,7 +62,7 @@ export interface Deportista {
   observaciones_medicas: string;
   representantes: Representante[];
   club: number | null;
-  club_info: { id: number; nombre: string; logo_url: string | null } | null;
+  club_info: { id: number; nombre: string; logo_url: string | null; es_liga_cantonal?: boolean } | null;
   ultima_asistencia: { fecha: string; presente: boolean } | null;
   socio_asociado: { id: number; nombre: string; apellido: string; tipo_responsabilidad: string } | null;
   horarios_info: {

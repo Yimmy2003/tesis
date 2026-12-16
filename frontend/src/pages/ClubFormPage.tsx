@@ -32,6 +32,7 @@ export function ClubFormPage() {
 
   useEffect(() => {
     if (clubExistente) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setFormData({
         nombre: clubExistente.nombre,
         descripcion: clubExistente.descripcion || '',

@@ -1,7 +1,8 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { AuthProvider, useAuth } from './hooks/useAuth';
-import { ToastProvider } from './hooks/useToast';
+import { AuthProvider } from './hooks/AuthContext';
+import { useAuth } from './hooks/useAuth';
+import { ToastProvider } from './hooks/ToastContext';
 import { Layout } from './components/Layout';
 import { AdminRoute } from './components/AdminRoute';
 import { LoginPage } from './pages/LoginPage';

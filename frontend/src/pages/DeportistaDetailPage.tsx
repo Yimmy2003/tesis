@@ -9,7 +9,7 @@ import { AuthImage } from '../components/AuthImage';
 import { TiempoEstadisticas } from '../components/TiempoEstadisticas';
 import { TiempoEvolucionChart } from '../components/TiempoEvolucionChart';
 import { TiempoHistorialLista } from '../components/TiempoHistorialLista';
-import type { Asistencia } from '../types';
+import type { Asistencia, Tiempo } from '../types';
 
 const estilos = ['libre', 'espalda', 'mariposa', 'pecho'] as const;
 
@@ -72,11 +72,11 @@ export function DeportistaDetailPage() {
 
   if (!deportista) return <div className="text-center py-8 text-slate-500">Cargando...</div>;
 
-  const latestTiempos = {
-    libre: tiempos?.filter((t: any) => t.estilo === 'libre').sort((a: any, b: any) => a.tiempo_segundos - b.tiempo_segundos)[0],
-    espalda: tiempos?.filter((t: any) => t.estilo === 'espalda').sort((a: any, b: any) => a.tiempo_segundos - b.tiempo_segundos)[0],
-    mariposa: tiempos?.filter((t: any) => t.estilo === 'mariposa').sort((a: any, b: any) => a.tiempo_segundos - b.tiempo_segundos)[0],
-    pecho: tiempos?.filter((t: any) => t.estilo === 'pecho').sort((a: any, b: any) => a.tiempo_segundos - b.tiempo_segundos)[0],
+  const latestTiempos: Record<string, Tiempo | undefined> = {
+    libre: tiempos?.filter((t: Tiempo) => t.estilo === 'libre').sort((a: Tiempo, b: Tiempo) => a.tiempo_segundos - b.tiempo_segundos)[0],
+    espalda: tiempos?.filter((t: Tiempo) => t.estilo === 'espalda').sort((a: Tiempo, b: Tiempo) => a.tiempo_segundos - b.tiempo_segundos)[0],
+    mariposa: tiempos?.filter((t: Tiempo) => t.estilo === 'mariposa').sort((a: Tiempo, b: Tiempo) => a.tiempo_segundos - b.tiempo_segundos)[0],
+    pecho: tiempos?.filter((t: Tiempo) => t.estilo === 'pecho').sort((a: Tiempo, b: Tiempo) => a.tiempo_segundos - b.tiempo_segundos)[0],
   };
 
   return (

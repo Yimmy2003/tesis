@@ -1,4 +1,4 @@
-import { useState, useMemo, useCallback } from 'react';
+import { useState, useMemo, useCallback, useRef, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { deportivoService, clubService, socioService, horarioService, unwrapList } from '../services/api';
@@ -195,6 +195,8 @@ export function DeportistaFormPage() {
     setRepresentantes((prev) => prev.filter((_, i) => i !== index));
   };
 
+  const verificarCedulaRef = useRef<(cedula: string, retryCount?: number) => Promise<void>>(async () => {});
+
   const verificarCedula = useCallback(async (cedula: string, retryCount = 0) => {
     if (!cedula || cedula.length < 10) {
       setCedulaVerification({ show: false, personaId: null, nombre: '', apellido: '', fechaNacimiento: '', telefono: '', email: '', direccion: '', clubId: null, clubNombre: '', edad: null });
@@ -234,7 +236,7 @@ export function DeportistaFormPage() {
     } catch (error) {
       if (retryCount < 1) {
         await new Promise(resolve => setTimeout(resolve, 1000));
-        return verificarCedula(cedula, retryCount + 1);
+        return verificarCedulaRef.current(cedula, retryCount + 1);
       }
       if (import.meta.env.DEV) {
         console.error('[verificarCedula] Error tras reintento:', error);
@@ -243,6 +245,10 @@ export function DeportistaFormPage() {
       addToast('No se pudo verificar la cédula automáticamente. Puedes continuar completando el formulario.', 'info');
     }
   }, [addToast]);
+
+  useEffect(() => {
+    verificarCedulaRef.current = verificarCedula;
+  }, [verificarCedula]);
 
   const handleCedulaChange = (value: string) => {
     setFormData(prev => ({ ...prev, numero_documento: value }));
@@ -275,7 +281,7 @@ export function DeportistaFormPage() {
     setFormData(datosActualizados);
     setPersonaVinculada(personaId);
     setCedulaVerification({ show: false, personaId: null, nombre: '', apellido: '', fechaNacimiento: '', telefono: '', email: '', direccion: '', clubId: null, clubNombre: '', edad: null });
-    handleSubmit(new Event('submit') as any, personaId, datosActualizados);
+    handleSubmit(new Event('submit') as unknown as React.FormEvent<HTMLFormElement>, personaId, datosActualizados);
   };
 
   const cancelarVinculacion = () => {

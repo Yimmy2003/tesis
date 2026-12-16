@@ -4,6 +4,15 @@ import { useMutation } from '@tanstack/react-query';
 import { usuarioService } from '../services/api';
 import { useToast } from '../hooks/useToast';
 
+interface ProfesorPayload {
+  email: string;
+  first_name: string;
+  last_name: string;
+  password: string;
+  fecha_ingreso: string;
+  rol: 'profesor';
+}
+
 export function AgregarProfesorPage() {
   const [formData, setFormData] = useState({
     email: '',
@@ -17,14 +26,15 @@ export function AgregarProfesorPage() {
 
   const createMutation = useMutation({
     mutationFn: (data: typeof formData) => {
-      const payload: Record<string, unknown> = {};
-      Object.entries(data).forEach(([key, value]) => {
-        if (value !== '' && value !== undefined && value !== null) {
-          payload[key] = value;
-        }
-      });
-      payload.rol = 'profesor';
-      return usuarioService.create(payload as any);
+      const payload: ProfesorPayload = {
+        email: data.email,
+        first_name: data.first_name,
+        last_name: data.last_name,
+        password: data.password,
+        fecha_ingreso: data.fecha_ingreso,
+        rol: 'profesor',
+      };
+      return usuarioService.create(payload);
     },
     onSuccess: () => {
       addToast('Profesor creado correctamente', 'success');
