@@ -13,7 +13,8 @@ export function DeportistasPage() {
   const [categoria, setCategoria] = useState<string>('');
   const [filtroActivo, setFiltroActivo] = useState<string>('todos');
   const [filtroClub, setFiltroClub] = useState<string>('');
-  const [search, setSearch] = useState('');
+  const [searchTerm, setSearchTerm] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { user } = useAuth();
@@ -35,8 +36,13 @@ export function DeportistasPage() {
     textoConfirmacion: string;
   }>({ show: false, nombre: '', id: 0, activo: true, textoConfirmacion: '' });
 
+  const handleSearchSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setSearchQuery(searchTerm.trim());
+  };
+
   const { data: response, isLoading } = useQuery({
-    queryKey: ['deportistas', categoria, filtroActivo, filtroClub],
+    queryKey: ['deportistas', categoria, filtroActivo, filtroClub, searchQuery],
     queryFn: () => {
       const params: Record<string, string> = {};
       if (categoria === 'novato') params.es_novato = 'true';
@@ -44,6 +50,7 @@ export function DeportistasPage() {
       if (filtroActivo === 'activos') params.activo = 'true';
       else if (filtroActivo === 'inactivos') params.activo = 'false';
       if (filtroClub) params.club = filtroClub;
+      if (searchQuery) params.buscar = searchQuery;
       return deportivoService.getAll(params).then((r) => r.data);
     },
   });
@@ -80,11 +87,7 @@ export function DeportistasPage() {
     },
   });
 
-  const filterDeportistas = deportistas?.filter(
-    (d: Deportista) =>
-      d.nombre.toLowerCase().includes(search.toLowerCase()) ||
-      d.apellido.toLowerCase().includes(search.toLowerCase())
-  );
+  const filterDeportistas = deportistas;
 
   if (isLoading) return <div className="text-center py-8 text-slate-500">Cargando...</div>;
 
@@ -102,14 +105,27 @@ export function DeportistasPage() {
         )}
       </div>
 
-      <div className="flex flex-col sm:flex-row gap-3">
-        <input
-          type="text"
-          placeholder="Buscar por nombre..."
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          className="flex-1 p-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-        />
+      <form onSubmit={handleSearchSubmit} className="flex flex-col sm:flex-row gap-3 w-full">
+        <div className="flex-1 flex gap-2">
+          <input
+            type="text"
+            placeholder="Buscar por nombre..."
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            className="flex-1 p-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+          />
+          <button
+            type="submit"
+            className="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 transition-colors flex items-center justify-center"
+            title="Buscar"
+          >
+            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+            </svg>
+          </button>
+        </div>
+      </form>
+      <div className="flex flex-col sm:flex-row gap-3 w-full">
         <select
           value={filtroActivo}
           onChange={(e) => setFiltroActivo(e.target.value)}

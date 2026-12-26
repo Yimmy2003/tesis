@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { deportivoService, configPagoService, pagoHistorialService } from '../services/api';
+import { deportivoService, tarifaService, pagoHistorialService } from '../services/api';
 import { useToast } from '../hooks/useToast';
 import { useAuth } from '../hooks/useAuth';
 import { downloadCSV } from '../utils/csv';
@@ -8,7 +8,7 @@ import { Icon } from '../components/ui/Icon';
 import { AuthImage } from '../components/AuthImage';
 import { Modal } from '../components/ui/Modal';
 import { CardSkeleton, TableSkeleton } from '../components/ui/Skeleton';
-import type { PagoNovatoResponse, ConfigPago, PagoHistorial, CobranzaResponse } from '../types';
+import type { PagoNovatoResponse, Tarifa, PagoHistorial, CobranzaResponse } from '../types';
 
 interface PagoModalState {
   show: boolean;
@@ -16,6 +16,9 @@ interface PagoModalState {
   nombre: string;
   monto: number;
   mesCorrespondiente: string;
+  periodoInicio: string;
+  asistenciaId: number | null;
+  modalidad: 'MENSUAL' | 'SEMANAL' | 'POR_SESION' | 'DIARIO';
   metodo: 'efectivo' | 'transferencia';
   notas: string;
   numeroComprobante: string;
@@ -26,7 +29,8 @@ const METODOS_PAGO = ['efectivo', 'transferencia'] as const;
 
 const initialPagoModal: PagoModalState = {
   show: false, id: 0, nombre: '', monto: 0,
-  mesCorrespondiente: '', metodo: 'efectivo', notas: '', numeroComprobante: '', comprobanteImagen: null,
+  mesCorrespondiente: '', periodoInicio: '', asistenciaId: null, modalidad: 'MENSUAL',
+  metodo: 'efectivo', notas: '', numeroComprobante: '', comprobanteImagen: null,
 };
 
 const MESES_ES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
@@ -41,30 +45,42 @@ function getMesesOptions(mesesAdeudados: string[]): { value: string; label: stri
 }
 
 export function PagosPage() {
-  const [search, setSearch] = useState('');
+  const [searchTerm, setSearchTerm] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
   const queryClient = useQueryClient();
   const { addToast } = useToast();
   const { user } = useAuth();
   const isAdmin = user?.rol === 'admin';
 
+  const handleSearchSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setSearchQuery(searchTerm.trim());
+  };
+
   const [pagoModal, setPagoModal] = useState<PagoModalState>(initialPagoModal);
   const [historialDeportistaId, setHistorialDeportistaId] = useState<number | null>(null);
   const [imagenModal, setImagenModal] = useState<string | null>(null);
+  const [fechaDesde, setFechaDesde] = useState<string>('');
+  const [fechaHasta, setFechaHasta] = useState<string>('');
 
   const { data: response, isLoading } = useQuery({
-    queryKey: ['deportistas-pagos'],
-    queryFn: () => deportivoService.getAll({}).then((r) => r.data),
+    queryKey: ['deportistas-pagos', searchQuery],
+    queryFn: () => {
+      const params: Record<string, string> = { page_size: '100' };
+      if (searchQuery) params.buscar = searchQuery;
+      return deportivoService.getAll(params).then((r) => r.data);
+    },
   });
 
   const { data: cobranza } = useQuery({
-    queryKey: ['cobranza'],
-    queryFn: () => pagoHistorialService.cobranza().then((r) => r.data as CobranzaResponse),
+    queryKey: ['cobranza', fechaDesde, fechaHasta],
+    queryFn: () => pagoHistorialService.cobranza({ fecha_desde: fechaDesde, fecha_hasta: fechaHasta }).then((r) => r.data as CobranzaResponse),
     enabled: isAdmin,
   });
 
   const { data: config } = useQuery({
     queryKey: ['config-pago'],
-    queryFn: () => configPagoService.get().then((r) => r.data as ConfigPago),
+    queryFn: () => tarifaService.get().then((r) => r.data as Tarifa),
   });
 
   const { data: historial } = useQuery({
@@ -83,10 +99,13 @@ export function PagosPage() {
   const totalDeportistas = response && 'count' in response ? response.count : deportistas.length;
 
   const registrarPagoMutation = useMutation({
-    mutationFn: (data: { id: number; monto: number; mes_correspondiente: string; metodo: string; notas: string; numeroComprobante: string; comprobanteImagen: File | null }) =>
+    mutationFn: (data: { id: number; monto: number; mes_correspondiente?: string; tipo_cobertura?: string; periodo_inicio?: string; asistencia_id?: number; metodo: string; notas: string; numeroComprobante: string; comprobanteImagen: File | null }) =>
       deportivoService.pagar(data.id, {
         monto: data.monto,
         mes_correspondiente: data.mes_correspondiente,
+        tipo_cobertura: data.tipo_cobertura,
+        periodo_inicio: data.periodo_inicio,
+        asistencia_id: data.asistencia_id,
         metodo_pago: data.metodo,
         notas: data.notas,
         numero_comprobante: data.numeroComprobante,
@@ -129,9 +148,7 @@ export function PagosPage() {
     addToast('CSV exportado correctamente', 'success');
   };
 
-  const filtered = deportistas.filter((d) =>
-    `${d.nombre} ${d.apellido}`.toLowerCase().includes(search.toLowerCase())
-  );
+
 
   const morososPagina1 = deportistas.filter((d) => d.es_novato && d.meses_adeudados_count > 0).length;
   const stats =
@@ -183,6 +200,37 @@ export function PagosPage() {
         {stats.cartera !== null && <StatCard label="Cartera Total" value={stats.cartera} color="blue" />}
       </div>
 
+      {/* Filtro de fechas para cobranza */}
+      {isAdmin && (
+        <div className="bg-white p-4 rounded-lg shadow-sm border border-slate-200">
+          <h3 className="font-medium text-slate-700 mb-3">Filtrar Cobranza por Fechas</h3>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-xl">
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Desde</label>
+              <input
+                type="date"
+                value={fechaDesde}
+                onChange={(e) => setFechaDesde(e.target.value)}
+                min="2020-01-01"
+                max={new Date().toISOString().slice(0, 10)}
+                className="w-full p-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Hasta</label>
+              <input
+                type="date"
+                value={fechaHasta}
+                onChange={(e) => setFechaHasta(e.target.value)}
+                min="2020-01-01"
+                max={new Date().toISOString().slice(0, 10)}
+                className="w-full p-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
       {resumen && (
         <div className="bg-white p-5 rounded-lg shadow-sm border border-slate-200">
           <h3 className="font-semibold text-slate-800 mb-3">Resumen Financiero</h3>
@@ -226,16 +274,25 @@ export function PagosPage() {
         </div>
       )}
 
-      <div className="relative">
+      <form onSubmit={handleSearchSubmit} className="relative flex gap-2">
         <Icon name="search" className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
         <input
           type="text"
           placeholder="Buscar deportista..."
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          value={searchTerm}
+          onChange={(e) => setSearchTerm(e.target.value)}
           className="w-full pl-10 p-3 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
         />
-      </div>
+        <button
+          type="submit"
+          className="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 transition-colors flex items-center justify-center"
+          title="Buscar"
+        >
+          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+          </svg>
+        </button>
+      </form>
 
       <div className="bg-white rounded-lg shadow-sm border border-slate-200 overflow-x-auto">
         <table className="w-full text-left min-w-[700px] hidden sm:table">
@@ -249,7 +306,7 @@ export function PagosPage() {
             </tr>
           </thead>
           <tbody>
-            {filtered.map((d) => (
+            {deportistas.map((d) => (
               <tr key={d.id} className="border-t border-slate-100 hover:bg-slate-50">
                 <td className="p-3">
                   <div className="font-medium text-slate-800">{d.nombre} {d.apellido}</div>
@@ -261,7 +318,7 @@ export function PagosPage() {
                       <Icon name="check" className="w-3.5 h-3.5" />
                       Nadador
                     </span>
-                  ) : d.meses_adeudados_count === 0 ? (
+                  ) : (d.periodos_adeudados_count ?? d.meses_adeudados_count) === 0 ? (
                     <span className="inline-flex items-center gap-1 px-2 py-1 bg-green-100 text-green-700 rounded text-sm font-medium">
                       <Icon name="check" className="w-3.5 h-3.5" />
                       Al día
@@ -269,24 +326,24 @@ export function PagosPage() {
                   ) : (
                     <span className="inline-flex items-center gap-1 px-2 py-1 bg-red-100 text-red-700 rounded text-sm font-medium">
                       <Icon name="warning" className="w-3.5 h-3.5" />
-                      Debe {d.meses_adeudados_count} mes{d.meses_adeudados_count !== 1 ? 'es' : ''}
+                      Debe {(d.periodos_adeudados_count ?? d.meses_adeudados_count)} {d.modalidad_pago === 'SEMANAL' ? 'semana(s)' : d.modalidad_pago === 'POR_SESION' || d.modalidad_pago === 'DIARIO' ? 'sesión(es)' : `mes${(d.meses_adeudados_count ?? 0) !== 1 ? 'es' : ''}`}
                     </span>
                   )}
                 </td>
                 <td className="p-3">
                   {!d.es_novato ? (
-                    <span className="text-sm text-slate-400">
-                      {d.meses_adeudados_count > 0
-                        ? `Histórico: ${d.meses_adeudados_count} mes${d.meses_adeudados_count !== 1 ? 'es' : ''}`
-                        : '—'}
-                    </span>
-                  ) : d.meses_adeudados_count > 0 ? (
+                    <span className="text-sm text-slate-400">—</span>
+                  ) : (d.periodos_adeudados_count ?? d.meses_adeudados_count) > 0 ? (
                     <div className="text-sm">
                       <span className="inline-flex items-center gap-1 px-2 py-1 bg-amber-100 text-amber-700 rounded font-medium">
-                        {d.meses_adeudados_count} mes{d.meses_adeudados_count !== 1 ? 'es' : ''}
+                        {(d.periodos_adeudados_count ?? d.meses_adeudados_count)} pendiente(s)
                       </span>
                       <span className="text-xs text-slate-500 ml-1">
-                        ({d.meses_adeudados.slice(0, 3).map(formatMes).join(', ')}{d.meses_adeudados.length > 3 ? '...' : ''})
+                        {d.modalidad_pago === 'SEMANAL'
+                          ? (d.periodos_adeudados || []).slice(0,2).map(p=>p.label).join(', ')
+                          : d.modalidad_pago === 'POR_SESION' || d.modalidad_pago === 'DIARIO'
+                            ? `${(d.periodos_adeudados_count ?? 0)} sesión(es) sin pagar`
+                            : `(${d.meses_adeudados.slice(0, 3).map(formatMes).join(', ')}${d.meses_adeudados.length > 3 ? '...' : ''})`}
                       </span>
                     </div>
                   ) : (
@@ -300,18 +357,22 @@ export function PagosPage() {
                 </td>
                 <td className="p-3">
                   <div className="flex flex-col sm:flex-row gap-1 sm:gap-2">
-                    {d.es_novato && d.meses_adeudados.length > 0 && (
+                    {d.es_novato && (d.periodos_adeudados_count ?? d.meses_adeudados_count) > 0 && (
                       <button
-                        onClick={() =>
+                        onClick={() => {
+                          const modalidad = (d.modalidad_pago || 'MENSUAL') as PagoModalState['modalidad'];
+                          const monto = Number(d.monto_tarifa || (modalidad==='SEMANAL'?config?.monto_semanal: modalidad==='POR_SESION'||modalidad==='DIARIO'?config?.monto_sesion:config?.monto_mensual) || 0);
+                          const firstPeriodo = (d.periodos_adeudados || [])[0];
                           setPagoModal({
                             show: true, id: d.id, nombre: `${d.nombre} ${d.apellido}`,
-                            monto: Number(config?.monto_mensual) || 0,
-                            mesCorrespondiente: d.meses_adeudados[0],
-                            metodo: 'efectivo',
-                            notas: '',
-                            numeroComprobante: '', comprobanteImagen: null,
-                          })
-                        }
+                            monto,
+                            mesCorrespondiente: modalidad==='MENSUAL' ? (d.meses_adeudados[0] || '') : '',
+                            periodoInicio: modalidad==='SEMANAL' ? (firstPeriodo?.inicio || '') : '',
+                            asistenciaId: (modalidad==='POR_SESION'||modalidad==='DIARIO') ? (firstPeriodo?.asistencia_id ?? null) : null,
+                            modalidad,
+                            metodo: 'efectivo', notas: '', numeroComprobante: '', comprobanteImagen: null,
+                          });
+                        }}
                         disabled={registrarPagoMutation.isPending || !config}
                         className="flex items-center gap-1.5 px-3 py-2 bg-blue-600 text-white rounded text-sm hover:bg-blue-700 disabled:opacity-50 transition-colors"
                       >
@@ -334,7 +395,7 @@ export function PagosPage() {
         </table>
 
         <div className="sm:hidden divide-y divide-slate-100">
-          {filtered.map((d) => (
+          {deportistas.map((d) => (
             <div key={d.id} className="p-4 space-y-2">
               <div className="flex items-start justify-between">
                 <div>
@@ -366,18 +427,22 @@ export function PagosPage() {
                 </div>
               )}
               <div className="flex flex-wrap gap-2 pt-1">
-                {d.es_novato && d.meses_adeudados.length > 0 && (
+                {d.es_novato && (d.periodos_adeudados_count ?? d.meses_adeudados_count) > 0 && (
                   <button
-                    onClick={() =>
+                    onClick={() => {
+                      const modalidad = (d.modalidad_pago || 'MENSUAL') as PagoModalState['modalidad'];
+                      const monto = Number(d.monto_tarifa || (modalidad==='SEMANAL'?config?.monto_semanal: modalidad==='POR_SESION'||modalidad==='DIARIO'?config?.monto_sesion:config?.monto_mensual) || 0);
+                      const firstPeriodo = (d.periodos_adeudados || [])[0];
                       setPagoModal({
                         show: true, id: d.id, nombre: `${d.nombre} ${d.apellido}`,
-                        monto: Number(config?.monto_mensual) || 0,
-                        mesCorrespondiente: d.meses_adeudados[0],
-                        metodo: 'efectivo',
-                        notas: '',
-                        numeroComprobante: '', comprobanteImagen: null,
-                      })
-                    }
+                        monto,
+                        mesCorrespondiente: modalidad==='MENSUAL' ? (d.meses_adeudados[0] || '') : '',
+                        periodoInicio: modalidad==='SEMANAL' ? (firstPeriodo?.inicio || '') : '',
+                        asistenciaId: (modalidad==='POR_SESION'||modalidad==='DIARIO') ? (firstPeriodo?.asistencia_id ?? null) : null,
+                        modalidad,
+                        metodo: 'efectivo', notas: '', numeroComprobante: '', comprobanteImagen: null,
+                      });
+                    }}
                     disabled={registrarPagoMutation.isPending || !config}
                     className="flex items-center gap-1.5 px-3 py-2 bg-blue-600 text-white rounded text-sm hover:bg-blue-700 disabled:opacity-50 transition-colors"
                   >
@@ -397,9 +462,9 @@ export function PagosPage() {
           ))}
         </div>
 
-        {filtered.length === 0 && (
+        {deportistas.length === 0 && (
           <div className="p-8 text-center text-slate-500">
-            {search ? 'No hay resultados' : 'No hay deportistas registrados'}
+            {searchQuery ? 'No hay resultados' : 'No hay deportistas registrados'}
           </div>
         )}
       </div>
@@ -522,6 +587,9 @@ export function PagosPage() {
         </p>
 
         <div className="space-y-4">
+          <div className="rounded-lg bg-slate-50 border border-slate-200 px-3 py-2 text-sm text-slate-600">
+            Modalidad: <span className="font-medium text-slate-800">{pagoModal.modalidad === 'MENSUAL' ? 'Mensual' : pagoModal.modalidad === 'SEMANAL' ? 'Semanal' : 'Por sesión'}</span>
+          </div>
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-1">Monto</label>
             <input
@@ -532,35 +600,77 @@ export function PagosPage() {
               onChange={(e) => setPagoModal({ ...pagoModal, monto: parseFloat(e.target.value) || 0 })}
               className="w-full p-3 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
-            {config && pagoModal.monto > 0 && Math.abs(pagoModal.monto - Number(config.monto_mensual)) > 0.004 && (
-              <p className="text-xs text-amber-600 mt-1">
-                La mensualidad vigente es de $ {config.monto_mensual}. El monto debe coincidir exactamente.
-              </p>
-            )}
+            {(() => {
+              const esperado = pagoModal.modalidad === 'SEMANAL' ? Number(config?.monto_semanal || config?.monto_mensual || 0)
+                : (pagoModal.modalidad === 'POR_SESION' || pagoModal.modalidad === 'DIARIO') ? Number(config?.monto_sesion || config?.monto_mensual || 0)
+                : Number(config?.monto_mensual || 0);
+              return esperado > 0 && pagoModal.monto > 0 && Math.abs(pagoModal.monto - esperado) > 0.004 ? (
+                <p className="text-xs text-amber-600 mt-1">La tarifa vigente es de $ {esperado.toFixed(2)}. El monto debe coincidir.</p>
+              ) : null;
+            })()}
           </div>
 
-          <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Mes que cubre este pago</label>
-            <select
-              value={pagoModal.mesCorrespondiente}
-              onChange={(e) => setPagoModal({ ...pagoModal, mesCorrespondiente: e.target.value })}
-              className="w-full p-3 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-            >
-              <option value="">Seleccionar mes...</option>
-              {(() => {
-                const deportista = deportistas.find((d) => d.id === pagoModal.id);
-                const opts = deportista ? getMesesOptions(deportista.meses_adeudados) : [];
-                return opts.map((o) => (
-                  <option key={o.value} value={o.value}>{o.label}</option>
-                ));
-              })()}
-            </select>
-            {pagoModal.mesCorrespondiente && (
-              <p className="text-xs text-slate-500 mt-1">
-                Este pago quedará registrado para {formatMes(pagoModal.mesCorrespondiente)}
-              </p>
-            )}
-          </div>
+          {pagoModal.modalidad === 'MENSUAL' && (
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Mes que cubre este pago</label>
+              <select
+                value={pagoModal.mesCorrespondiente}
+                onChange={(e) => setPagoModal({ ...pagoModal, mesCorrespondiente: e.target.value })}
+                className="w-full p-3 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+              >
+                <option value="">Seleccionar mes...</option>
+                {(() => {
+                  const deportista = deportistas.find((d) => d.id === pagoModal.id);
+                  const opts = deportista ? getMesesOptions(deportista.meses_adeudados) : [];
+                  return opts.map((o) => (
+                    <option key={o.value} value={o.value}>{o.label}</option>
+                  ));
+                })()}
+              </select>
+              {pagoModal.mesCorrespondiente && (
+                <p className="text-xs text-slate-500 mt-1">Este pago quedará registrado para {formatMes(pagoModal.mesCorrespondiente)}</p>
+              )}
+            </div>
+          )}
+
+          {pagoModal.modalidad === 'SEMANAL' && (
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Semana a pagar</label>
+              <select
+                value={pagoModal.periodoInicio}
+                onChange={(e) => setPagoModal({ ...pagoModal, periodoInicio: e.target.value })}
+                className="w-full p-3 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+              >
+                <option value="">Seleccionar semana...</option>
+                {(() => {
+                  const deportista = deportistas.find((d) => d.id === pagoModal.id);
+                  return (deportista?.periodos_adeudados || []).map((p) => (
+                    <option key={p.inicio} value={p.inicio}>{p.label}</option>
+                  ));
+                })()}
+              </select>
+            </div>
+          )}
+
+          {(pagoModal.modalidad === 'POR_SESION' || pagoModal.modalidad === 'DIARIO') && (
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Sesión/asistencia a pagar</label>
+              <select
+                value={pagoModal.asistenciaId ?? ''}
+                onChange={(e) => setPagoModal({ ...pagoModal, asistenciaId: e.target.value ? Number(e.target.value) : null })}
+                className="w-full p-3 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+              >
+                <option value="">Seleccionar sesión...</option>
+                {(() => {
+                  const deportista = deportistas.find((d) => d.id === pagoModal.id);
+                  return (deportista?.periodos_adeudados || []).map((p) => (
+                    <option key={p.asistencia_id} value={p.asistencia_id}>{p.label}</option>
+                  ));
+                })()}
+              </select>
+              <p className="text-xs text-slate-500 mt-1">Se cobran sesiones con asistencia marcada y sin pago.</p>
+            </div>
+          )}
 
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-1">Método de pago</label>
@@ -642,18 +752,48 @@ export function PagosPage() {
             Cancelar
           </button>
           <button
-            onClick={() =>
-              registrarPagoMutation.mutate({
+            onClick={() => {
+              const payload: {
+                id: number;
+                monto: number;
+                metodo: string;
+                notas: string;
+                numeroComprobante: string;
+                comprobanteImagen: File | null;
+                mes_correspondiente?: string;
+                periodo_inicio?: string;
+                tipo_cobertura?: string;
+                asistencia_id?: number;
+              } = {
                 id: pagoModal.id,
                 monto: pagoModal.monto,
-                mes_correspondiente: pagoModal.mesCorrespondiente,
                 metodo: pagoModal.metodo,
                 notas: pagoModal.notas,
                 numeroComprobante: pagoModal.numeroComprobante,
                 comprobanteImagen: pagoModal.comprobanteImagen,
-              })
-            }
-            disabled={registrarPagoMutation.isPending || pagoModal.monto <= 0 || !pagoModal.mesCorrespondiente || (config ? Math.abs(pagoModal.monto - Number(config.monto_mensual)) > 0.004 : true)}
+              };
+              if (pagoModal.modalidad === 'MENSUAL') {
+                payload.mes_correspondiente = pagoModal.mesCorrespondiente;
+                payload.tipo_cobertura = 'MES';
+              } else if (pagoModal.modalidad === 'SEMANAL') {
+                payload.periodo_inicio = pagoModal.periodoInicio;
+                payload.tipo_cobertura = 'SEMANA';
+              } else {
+                payload.asistencia_id = pagoModal.asistenciaId ?? undefined;
+                payload.tipo_cobertura = 'SESION';
+              }
+              registrarPagoMutation.mutate(payload);
+            }}
+            disabled={(() => {
+              if (registrarPagoMutation.isPending || pagoModal.monto <= 0) return true;
+              const esperado = pagoModal.modalidad === 'SEMANAL' ? Number(config?.monto_semanal || config?.monto_mensual || 0)
+                : (pagoModal.modalidad === 'POR_SESION' || pagoModal.modalidad === 'DIARIO') ? Number(config?.monto_sesion || config?.monto_mensual || 0)
+                : Number(config?.monto_mensual || 0);
+              if (esperado > 0 && Math.abs(pagoModal.monto - esperado) > 0.004) return true;
+              if (pagoModal.modalidad === 'MENSUAL') return !pagoModal.mesCorrespondiente;
+              if (pagoModal.modalidad === 'SEMANAL') return !pagoModal.periodoInicio;
+              return !pagoModal.asistenciaId;
+            })()}
             className="flex-1 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 transition-colors"
           >
             {registrarPagoMutation.isPending ? 'Procesando...' : 'Confirmar Pago'}

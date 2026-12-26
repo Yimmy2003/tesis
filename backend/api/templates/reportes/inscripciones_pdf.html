@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>Reporte de Inscripciones</title>
+    <style>
+        @page {
+            size: A4 landscape;
+            margin: 1.5cm;
+        }
+        body {
+            font-family: 'DejaVu Sans', Arial, sans-serif;
+            font-size: 10px;
+            color: #333;
+            line-height: 1.4;
+        }
+        .header {
+            text-align: center;
+            margin-bottom: 20px;
+            border-bottom: 2px solid #2C3E50;
+            padding-bottom: 10px;
+        }
+        .header h1 {
+            margin: 0;
+            color: #2C3E50;
+            font-size: 18px;
+        }
+        .header p {
+            margin: 5px 0;
+            color: #666;
+            font-size: 11px;
+        }
+        .filtros {
+            background: #f8f9fa;
+            padding: 10px;
+            border-radius: 4px;
+            margin-bottom: 20px;
+            font-size: 9px;
+        }
+        .filtros strong {
+            color: #2C3E50;
+        }
+        .resumen {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 10px;
+            margin-bottom: 20px;
+        }
+        .resumen-card {
+            background: #27AE60;
+            color: white;
+            padding: 15px;
+            border-radius: 4px;
+            text-align: center;
+        }
+        .resumen-card.warning { background: #F39C12; }
+        .resumen-card.danger { background: #E74C3C; }
+        .resumen-card .valor {
+            font-size: 20px;
+            font-weight: bold;
+        }
+        .resumen-card .label {
+            font-size: 10px;
+            opacity: 0.9;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-bottom: 20px;
+            font-size: 9px;
+        }
+        th {
+            background: #2C3E50;
+            color: white;
+            padding: 8px;
+            text-align: left;
+            font-weight: 600;
+        }
+        td {
+            padding: 6px 8px;
+            border-bottom: 1px solid #eee;
+        }
+        tr:nth-child(even) td {
+            background: #f8f9fa;
+        }
+        .section-title {
+            font-size: 12px;
+            font-weight: bold;
+            color: #2C3E50;
+            margin: 15px 0 8px;
+            border-bottom: 1px solid #2C3E50;
+            padding-bottom: 4px;
+        }
+        .text-right { text-align: right; }
+        .text-center { text-align: center; }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>📝 Reporte de Inscripciones - AquaTrack</h1>
+        <p>Generado: {{ fecha_generacion }}</p>
+    </div>
+
+    <div class="filtros">
+        <strong>Filtros aplicados:</strong>
+        {% if filtros.fecha_desde %} Desde: {{ filtros.fecha_desde }} {% endif %}
+        {% if filtros.fecha_hasta %} Hasta: {{ filtros.fecha_hasta }} {% endif %}
+        {% if filtros.club_id %} Club: {{ filtros.club_id }} {% endif %}
+        {% if filtros.competencia_id %} Competencia: {{ filtros.competencia_id }} {% endif %}
+        {% if filtros.categoria %} Categoría: {{ filtros.categoria }} {% endif %}
+        {% if filtros.estado %} Estado: {{ filtros.estado }} {% endif %}
+    </div>
+
+    <div class="resumen">
+        <div class="resumen-card">
+            <div class="valor">{{ data.resumen.total_general }}</div>
+            <div class="label">Total Inscripciones</div>
+        </div>
+        <div class="resumen-card">
+            <div class="valor">{{ data.resumen.completados }}</div>
+            <div class="label">Completados</div>
+        </div>
+        <div class="resumen-card warning">
+            <div class="valor">{{ data.resumen.pendientes }}</div>
+            <div class="label">Pendientes</div>
+        </div>
+        <div class="resumen-card danger">
+            <div class="valor">{{ data.resumen.descalificados }}</div>
+            <div class="label">Descalificados</div>
+        </div>
+    </div>
+
+    <div class="section-title">🏆 Inscripciones por Competencia</div>
+    <table>
+        <thead>
+            <tr>
+                <th>Competencia</th>
+                <th>Fecha Inicio</th>
+                <th>Fecha Fin</th>
+                <th class="text-center">Total</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for item in data.por_competencia %}
+            <tr>
+                <td>{{ item.competencia_nombre }}</td>
+                <td>{{ item.fecha_inicio|date:"d/m/Y" }}</td>
+                <td>{{ item.fecha_fin|date:"d/m/Y" }}</td>
+                <td class="text-center">{{ item.total }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+    <div class="section-title">🏢 Inscripciones por Club</div>
+    <table>
+        <thead>
+            <tr>
+                <th>Club</th>
+                <th class="text-center">Total</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for item in data.por_club %}
+            <tr>
+                <td>{{ item.club_nombre }}</td>
+                <td class="text-center">{{ item.total }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+    <div class="section-title">👥 Inscripciones por Categoría</div>
+    <table>
+        <thead>
+            <tr>
+                <th>Categoría</th>
+                <th class="text-center">Total</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for item in data.por_categoria %}
+            <tr>
+                <td>{{ item.categoria }}</td>
+                <td class="text-center">{{ item.total }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+    <div class="section-title">📋 Detalle de Inscripciones (primeros 1000)</div>
+    <table>
+        <thead>
+            <tr>
+                <th>ID</th>
+                <th>Competencia</th>
+                <th>Deportista</th>
+                <th>Club</th>
+                <th>Prueba</th>
+                <th>Estilo</th>
+                <th>Distancia</th>
+                <th class="text-right">Tiempo (s)</th>
+                <th class="text-center">Posición</th>
+                <th>Eliminatoria</th>
+                <th class="text-center">Completado</th>
+                <th class="text-center">Descalificado</th>
+                <th>Fecha Registro</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for item in data.detalle %}
+            <tr>
+                <td>{{ item.id }}</td>
+                <td>{{ item.competencia__nombre }}</td>
+                <td>{{ item.deportista__persona__nombre }} {{ item.deportista__persona__apellido }}</td>
+                <td>{{ item.deportista__club__nombre|default:"Sin club" }}</td>
+                <td>{{ item.prueba }}</td>
+                <td>{{ item.estilo }}</td>
+                <td class="text-center">{{ item.distancia }}</td>
+                <td class="text-right">{{ item.tiempo_segundos|default:"-" }}</td>
+                <td class="text-center">{{ item.posicion|default:"-" }}</td>
+                <td>{{ item.eliminatoria }}</td>
+                <td class="text-center">{% if item.completado %}✅{% else %}❌{% endif %}</td>
+                <td class="text-center">{% if item.descalificado %}⚠️{% else %}✅{% endif %}</td>
+                <td>{{ item.fecha_registro|date:"d/m/Y H:i" }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</body>
+</html>

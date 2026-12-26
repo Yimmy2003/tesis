@@ -1,5 +1,5 @@
 import axios from 'axios';
-import type { LoginResponse, Usuario, Deportista, Representante, Tiempo, ConfigPago, PagoNovato, PagoHistorial, CobranzaResponse, Club, Asistencia, AsistenciaEstadisticas, AsistenciaHistorialDia, AsistenciaResumenSemanal, Horario, Socio, Competencia, ParticipacionCompetencia } from '../types';
+import type { LoginResponse, Usuario, Deportista, Representante, Tiempo, Tarifa, PagoNovato, PagoHistorial, CobranzaResponse, Club, Asistencia, AsistenciaEstadisticas, AsistenciaHistorialDia, AsistenciaResumenSemanal, AsistenciaResumenPorFechas, PersonaSemana, Horario, Socio , CartaJustificacion, Evento, ParticipacionEvento, ParticipacionCompetencia, GananciaDeportista, GananciaDeportistaCreate, GananciasPorDeportista, ReporteRecaudacion, ReporteInscripciones, ReporteAsistencia, FiltrosReporte } from '../types';
 
 const api = axios.create({
   baseURL: '/api',
@@ -49,22 +49,28 @@ export const authService = {
 };
 
 export const usuarioService = {
-  getAll: () => api.get<Usuario[]>('/usuarios/'),
-  create: (data: Partial<Usuario & { password: string }>) =>
-    api.post<Usuario>('/usuarios/', data),
-  update: (id: number, data: Partial<Usuario>) =>
-    api.patch<Usuario>(`/usuarios/${id}/`, data),
+  getAll: (params?: { buscar?: string }) => {
+    const query = new URLSearchParams();
+    if (params?.buscar) query.append('buscar', params.buscar);
+    return api.get<Usuario[]>(`/usuarios/?${query.toString()}`);
+  },
+  create: (data: FormData) =>
+    api.post<Usuario>('/usuarios/', data, { headers: { 'Content-Type': 'multipart/form-data' } }),
+  update: (id: number, data: FormData) =>
+    api.patch<Usuario>(`/usuarios/${id}/`, data, { headers: { 'Content-Type': 'multipart/form-data' } }),
   delete: (id: number) => api.delete(`/usuarios/${id}/`),
+  desactivar: (id: number) => api.post(`/usuarios/${id}/desactivar/`),
 };
 
 export const deportivoService = {
-  getAll: (params?: { categoria?: string; es_novato?: boolean; activo?: string; club?: string; buscar?: string }) => {
+  getAll: (params?: { categoria?: string; es_novato?: boolean; activo?: string; club?: string; buscar?: string; page_size?: string | number }) => {
     const query = new URLSearchParams();
     if (params?.categoria) query.append('categoria', params.categoria);
     if (params?.es_novato !== undefined) query.append('es_novato', String(params.es_novato));
     if (params?.activo) query.append('activo', params.activo);
     if (params?.club) query.append('club', params.club);
     if (params?.buscar) query.append('buscar', params.buscar);
+    if (params?.page_size !== undefined) query.append('page_size', String(params.page_size));
     return api.get<{ results: Deportista[]; count: number } | Deportista[]>(`/deportistas/?${query.toString()}`);
   },
   getById: (id: number) => api.get<Deportista>(`/deportistas/${id}/`),
@@ -85,6 +91,8 @@ export const deportivoService = {
     es_novato?: boolean;
     horarios?: number[];
     persona_id_existente?: number | null;
+    tipo_identificacion?: 'CEDULA' | 'PASAPORTE';
+    numero_documento?: string;
   }) => {
     const formData = new FormData();
     formData.append('nombre', data.nombre);
@@ -108,9 +116,11 @@ export const deportivoService = {
     if (data.horarios) {
       data.horarios.forEach((id) => formData.append('horarios', String(id)));
     }
+    if (data.tipo_identificacion) formData.append('tipo_identificacion', data.tipo_identificacion);
+    if (data.numero_documento) formData.append('numero_documento', data.numero_documento);
     return api.post<Deportista>('/deportistas/', formData, { headers: { 'Content-Type': 'multipart/form-data' } });
   },
-  update: (id: number, data: Omit<Partial<Deportista>, 'foto' | 'socio_asociado'> & { representantes?: Representante[]; foto?: File | null; socio_id?: number | null; horarios?: number[] }) => {
+  update: (id: number, data: Omit<Partial<Deportista>, 'foto' | 'socio_asociado'> & { representantes?: Representante[]; foto?: File | null; socio_id?: number | null; horarios?: number[]; tipo_identificacion?: string; numero_identificacion?: string }) => {
     const formData = new FormData();
     if (data.nombre !== undefined) formData.append('nombre', data.nombre);
     if (data.apellido !== undefined) formData.append('apellido', data.apellido);
@@ -131,6 +141,8 @@ export const deportivoService = {
     if (data.horarios) {
       data.horarios.forEach((id) => formData.append('horarios_ids', String(id)));
     }
+    if (data.tipo_identificacion) formData.append('tipo_identificacion', data.tipo_identificacion);
+    if (data.numero_documento) formData.append('numero_documento', data.numero_documento);
     return api.patch<Deportista>(`/deportistas/${id}/`, formData, { headers: { 'Content-Type': 'multipart/form-data' } });
   },
   porHorario: (horarioId: number) =>
@@ -142,8 +154,11 @@ export const deportivoService = {
     const query = estilo ? `?estilo=${estilo}` : '';
     return api.get<Tiempo[]>(`/deportistas/${id}/tiempos/${query}`);
   },
-  getTiemposEstadisticas: (id: number) =>
-    api.get<Record<string, {
+  getTiemposEstadisticas: (id: number, fecha_desde?: string, fecha_hasta?: string) => {
+    const params = new URLSearchParams();
+    if (fecha_desde) params.append('fecha_desde', fecha_desde);
+    if (fecha_hasta) params.append('fecha_hasta', fecha_hasta);
+    return api.get<Record<string, {
       mejor_tiempo: number | null;
       peor_tiempo: number | null;
       promedio: number | null;
@@ -151,16 +166,21 @@ export const deportivoService = {
       ultimo_tiempo: number | null;
       fecha_mejor_tiempo: string | null;
       ultima_fecha: string | null;
-    }>>(`/deportistas/${id}/tiempos-estadisticas/`),
+    }>>(`/deportistas/${id}/tiempos-estadisticas/?${params.toString()}`);
+  },
   getPagosNovatos: () => api.get<PagoNovato[]>('/deportistas/pagos_novatos/'),
   getPagosNovatosBasico: () =>
     api.get<{ id: number; nombre: string; fecha_entrada_novato: string; tiempo_en_novato: string }[]>(
       '/deportistas/pagos_novatos_basico/'
     ),
-  pagar: (id: number, data: { monto: number; mes_correspondiente: string; metodo_pago?: string; notas?: string; numero_comprobante?: string; comprobante_imagen?: File | null }) => {
+  pagar: (id: number, data: { monto: number; mes_correspondiente?: string; tipo_cobertura?: string; periodo_inicio?: string; periodo_fin?: string; asistencia_id?: number; metodo_pago?: string; notas?: string; numero_comprobante?: string; comprobante_imagen?: File | null }) => {
     const formData = new FormData();
     formData.append('monto', String(data.monto));
-    formData.append('mes_correspondiente', data.mes_correspondiente);
+    if (data.mes_correspondiente) formData.append('mes_correspondiente', data.mes_correspondiente);
+    if (data.tipo_cobertura) formData.append('tipo_cobertura', data.tipo_cobertura);
+    if (data.periodo_inicio) formData.append('periodo_inicio', data.periodo_inicio);
+    if (data.periodo_fin) formData.append('periodo_fin', data.periodo_fin);
+    if (data.asistencia_id) formData.append('asistencia_id', String(data.asistencia_id));
     if (data.metodo_pago) formData.append('metodo_pago', data.metodo_pago);
     if (data.notas) formData.append('notas', data.notas);
     if (data.numero_comprobante) formData.append('numero_comprobante', data.numero_comprobante);
@@ -194,17 +214,21 @@ export const tiempoService = {
     api.get<Tiempo[]>(`/tiempos/historial/?deportista_id=${deportistaId}`),
 };
 
-export const configPagoService = {
-  get: () => api.get<ConfigPago>('/config-pago/config/'),
-  update: (data: { monto_mensual: number; dia_limite_pagos?: number }) =>
-    api.patch<ConfigPago>('/config-pago/config/', data),
+export const tarifaService = {
+  get: () => api.get<Tarifa>('/tarifa/config/'),
+  update: (data: { monto_mensual: number; monto_semanal?: number; monto_sesion?: number; dia_limite_pagos?: number; institucion_bancaria?: string; tipo_cuenta?: string; datos_cuenta?: { titular?: string; numero?: string; tipo?: string }; activa?: boolean }) =>
+    api.patch<Tarifa>('/tarifa/config/', data),
 };
 
 export const pagoHistorialService = {
-  getAll: () => api.get<PagoHistorial[]>('/pagos/'),
+  getAll: (params?: { buscar?: string }) => {
+    const query = new URLSearchParams();
+    if (params?.buscar) query.append('buscar', params.buscar);
+    return api.get<PagoHistorial[]>(`/pagos/?${query.toString()}`);
+  },
   getByDeportista: (deportistaId: number) =>
     api.get<PagoHistorial[]>(`/pagos/por_deportista/?deportista_id=${deportistaId}`),
-  create: (data: { Deportista: number; monto: number; mes_correspondiente: string; metodo_pago?: string; notas?: string }) =>
+  create: (data: { Deportista: number; monto: number; mes_correspondiente?: string; tipo_cobertura?: string; periodo_inicio?: string; periodo_fin?: string; asistencia?: number; metodo_pago?: string; notas?: string }) =>
     api.post<PagoHistorial>('/pagos/', data),
   resumenFinanciero: () =>
     api.get<{
@@ -216,14 +240,23 @@ export const pagoHistorialService = {
     }>('/pagos/resumen_financiero/'),
   anular: (id: number, motivo_anulacion: string) =>
     api.patch<PagoHistorial>(`/pagos/${id}/anular/`, { motivo_anulacion }),
-  cobranza: () =>
-    api.get<CobranzaResponse>('/pagos/cobranza/'),
+  cobranza: (params?: { fecha_desde?: string; fecha_hasta?: string }) => {
+    const query = new URLSearchParams();
+    if (params?.fecha_desde) query.append('fecha_desde', params.fecha_desde);
+    if (params?.fecha_hasta) query.append('fecha_hasta', params.fecha_hasta);
+    return api.get<CobranzaResponse>(`/pagos/cobranza/?${query.toString()}`);
+  },
+  recordatorioCobranza: (deportistaId: number) =>
+    api.post<{ success: boolean; enlace?: string; error?: string }>(`/pagos/recordatorio_cobranza/`, { deportista_id: deportistaId }),
+  recordatoriosMasivos: () =>
+    api.post<{ enviados: number; fallidos: number; detalle: Array<{ deportista: string; id: number; success: boolean; enlace?: string; error?: string }> }>(`/pagos/recordatorios_masivos/`, {}),
 };
 
 export const clubService = {
-  getAll: (params?: { activo?: string }) => {
+  getAll: (params?: { activo?: string; buscar?: string }) => {
     const query = new URLSearchParams();
     if (params?.activo) query.append('activo', params.activo);
+    if (params?.buscar) query.append('buscar', params.buscar);
     return api.get<Club[]>(`/clubes/?${query.toString()}`);
   },
   getActivos: () => api.get<Club[]>('/clubes/activos/'),
@@ -254,6 +287,10 @@ export const clubService = {
 };
 
 export const cartaService = {
+  getAll: () => api.get<CartaJustificacion[]>('/cartas/'),
+  getById: (id: number) => api.get<CartaJustificacion>(`/cartas/${id}/`),
+  create: (data: FormData) =>
+    api.post<CartaJustificacion>('/cartas/', data, { headers: { 'Content-Type': 'multipart/form-data' } }),
   generatePdf: async (data: import('../types').CartaJustificacionData) => {
     const html2pdf = (await import('html2pdf.js')).default;
     const element = document.getElementById('carta-preview');
@@ -269,6 +306,8 @@ export const cartaService = {
 
     return html2pdf().set(opt).from(element).save();
   },
+  downloadPdf: (id: number) =>
+    api.get<Blob>(`/cartas/${id}/archivo/`, { responseType: 'blob' }),
 };
 
 export const horarioService = {
@@ -313,11 +352,16 @@ export const asistenciaService = {
   },
   getResumenSemanal: () =>
     api.get<AsistenciaResumenSemanal>('/asistencias/resumen_semanal/'),
+  getResumenPorFechas: (fecha_desde: string, fecha_hasta: string) => {
+    const params = new URLSearchParams({ fecha_desde, fecha_hasta });
+    return api.get<AsistenciaResumenPorFechas>(`/asistencias/resumen_por_fechas/?${params.toString()}`);
+  },
+  getPersonasSemana: (fecha_desde: string, fecha_hasta: string, club_id?: number) => {
+    const params = new URLSearchParams({ fecha_desde, fecha_hasta });
+    if (club_id) params.append('club_id', String(club_id));
+    return api.get<{ total: number; personas: PersonaSemana[] }>(`/asistencias/personas_semana/?${params.toString()}`);
+  },
 };
-
-export function unwrapList<T>(data: T[] | { results: T[]; count: number }): T[] {
-  return Array.isArray(data) ? data : data.results;
-}
 
 export const socioService = {
   getAll: (params?: { activo?: string; club_id?: number | string; buscar?: string }) => {
@@ -367,43 +411,198 @@ export const socioService = {
     ),
 };
 
-export const competenciaService = {
-  getAll: (params?: { estado?: string }) => {
+export const eventoService = {
+  getAll: (params?: { estado?: string; tipo?: string; buscar?: string }) => {
     const query = new URLSearchParams();
     if (params?.estado) query.append('estado', params.estado);
+    if (params?.tipo) query.append('tipo', params.tipo);
+    if (params?.buscar) query.append('buscar', params.buscar);
     const qs = query.toString();
-    return api.get<Competencia[]>(`/competencias/${qs ? '?' + qs : ''}`);
+    return api.get<Evento[]>(`/eventos/${qs ? '?' + qs : ''}`);
   },
-  getById: (id: number) => api.get<Competencia>(`/competencias/${id}/`),
+  getById: (id: number) => api.get<Evento>(`/eventos/${id}/`),
   create: (data: {
     nombre: string;
     descripcion?: string;
     tipo: string;
     fecha_inicio: string;
     fecha_fin: string;
-    fecha_limite_inscripcion?: string | null;
     lugar?: string;
     piscina?: string;
     estado?: string;
     club_organizador?: number | null;
-  }) => api.post<Competencia>('/competencias/', data),
+  }) => api.post<Evento>('/eventos/', data),
   update: (id: number, data: Partial<{
     nombre: string;
     descripcion: string;
     tipo: string;
     fecha_inicio: string;
     fecha_fin: string;
-    fecha_limite_inscripcion: string | null;
     lugar: string;
     piscina: string;
     estado: string;
     club_organizador: number | null;
-  }>) => api.patch<Competencia>(`/competencias/${id}/`, data),
-  delete: (id: number) => api.delete(`/competencias/${id}/`),
+  }>) => api.patch<Evento>(`/eventos/${id}/`, data),
+  delete: (id: number) => api.delete(`/eventos/${id}/`),
+  invitar: (id: number, data: { deportista_ids: number[]; canal_contacto?: 'WHATSAPP' | 'BOTON' | 'EMAIL' | 'OTRO' }) =>
+    api.post<{ success: boolean; invitaciones_creadas: number; enlaces: { deportista_id: number; deportista: string; telefono: string; destinatario?: string; destinatario_tipo?: string; enlace: string }[]; sin_contacto: { deportista_id: number; deportista: string; motivo: string }[] }>(`/eventos/${id}/invitar/`, data),
   getParticipaciones: (id: number) =>
-    api.get<ParticipacionCompetencia[]>(`/competencias/${id}/participaciones/`),
+    api.get<ParticipacionEvento[]>(`/eventos/${id}/participaciones/`),
+  getGanancias: (id: number) =>
+    api.get<GananciaDeportista[]>(`/eventos/${id}/ganancias/`),
+  getInscripciones: (id: number) =>
+    api.get<ParticipacionCompetencia[]>(`/eventos/${id}/inscripciones/`),
+  publicar: (id: number) =>
+    api.patch<Evento>(`/eventos/${id}/publicar/`),
   finalizar: (id: number) =>
-    api.patch<Competencia>(`/competencias/${id}/finalizar/`),
+    api.patch<Evento>(`/eventos/${id}/finalizar/`),
 };
+
+export const participacionEventoService = {
+  getAll: (params?: { evento_id?: number; deportista_id?: number; estado?: string }) => {
+    const query = new URLSearchParams();
+    if (params?.evento_id) query.append('evento_id', String(params.evento_id));
+    if (params?.deportista_id) query.append('deportista_id', String(params.deportista_id));
+    if (params?.estado) query.append('estado', params.estado);
+    return api.get<ParticipacionEvento[]>(`/participaciones-evento/?${query.toString()}`);
+  },
+  getByToken: (token: string) =>
+    api.get<ParticipacionEvento>(`/participaciones-evento/responder/${token}/`),
+  responder: (token: string, data: { estado: 'CONFIRMADO' | 'RECHAZADO'; observaciones?: string }) =>
+    api.post<{ success: boolean; message: string; participacion: ParticipacionEvento }>(`/participaciones-evento/responder/${token}/`, data),
+  delete: (id: number) => api.delete(`/participaciones-evento/${id}/`),
+  whatsappLink: (id: number) =>
+    api.get<{ enlace: string; telefono: string; deportista: string }>(`/participaciones-evento/${id}/whatsapp_link/`),
+  responderManual: (id: number, data: { estado: 'CONFIRMADO' | 'RECHAZADO' | 'INVITADO' | 'PENDIENTE'; observaciones?: string }) =>
+    api.patch<ParticipacionEvento>(`/participaciones-evento/${id}/responder_manual/`, data),
+};
+
+export const gananciaDeportistaService = {
+  getAll: (params?: { deportista_id?: number; evento_id?: number; estado?: string }) => {
+    const query = new URLSearchParams();
+    if (params?.deportista_id) query.append('deportista_id', String(params.deportista_id));
+    if (params?.evento_id) query.append('evento_id', String(params.evento_id));
+    if (params?.estado) query.append('estado', params.estado);
+    return api.get<GananciaDeportista[]>(`/ganancias/?${query.toString()}`);
+  },
+  getById: (id: number) => api.get<GananciaDeportista>(`/ganancias/${id}/`),
+  create: (data: GananciaDeportistaCreate) => {
+    const formData = new FormData();
+    formData.append('deportista', String(data.deportista));
+    formData.append('evento', String(data.evento));
+    formData.append('monto', String(data.monto));
+    if (data.fecha_pago) formData.append('fecha_pago', data.fecha_pago);
+    formData.append('metodo_pago', data.metodo_pago);
+    formData.append('estado', data.estado);
+    if (data.notas) formData.append('notas', data.notas);
+    if (data.comprobante) formData.append('comprobante', data.comprobante);
+    return api.post<GananciaDeportista>('/ganancias/', formData, { headers: { 'Content-Type': 'multipart/form-data' } });
+  },
+  update: (id: number, data: Partial<GananciaDeportistaCreate>) => {
+    const formData = new FormData();
+    if (data.deportista !== undefined) formData.append('deportista', String(data.deportista));
+    if (data.evento !== undefined) formData.append('evento', String(data.evento));
+    if (data.monto !== undefined) formData.append('monto', String(data.monto));
+    if (data.fecha_pago !== undefined) formData.append('fecha_pago', data.fecha_pago);
+    if (data.metodo_pago !== undefined) formData.append('metodo_pago', data.metodo_pago);
+    if (data.estado !== undefined) formData.append('estado', data.estado);
+    if (data.notas !== undefined) formData.append('notas', data.notas);
+    if (data.comprobante instanceof File) formData.append('comprobante', data.comprobante);
+    return api.patch<GananciaDeportista>(`/ganancias/${id}/`, formData, { headers: { 'Content-Type': 'multipart/form-data' } });
+  },
+  delete: (id: number) => api.delete(`/ganancias/${id}/`),
+  porDeportista: (deportistaId: number) =>
+    api.get<GananciasPorDeportista>(`/ganancias/por_deportista/?deportista_id=${deportistaId}`),
+  porEvento: (eventoId: number) =>
+    api.get<GananciasPorDeportista>(`/ganancias/por_evento/?evento_id=${eventoId}`),
+};
+
+export const reporteService = {
+  recaudacion: (params?: FiltrosReporte) => {
+    const query = new URLSearchParams();
+    if (params?.fecha_desde) query.append('fecha_desde', params.fecha_desde);
+    if (params?.fecha_hasta) query.append('fecha_hasta', params.fecha_hasta);
+    if (params?.club) query.append('club', String(params.club));
+    if (params?.metodo_pago) query.append('metodo_pago', params.metodo_pago);
+    if (params?.categoria) query.append('categoria', params.categoria);
+    if (params?.estado_pago) query.append('estado_pago', params.estado_pago);
+    return api.get<ReporteRecaudacion>(`/reportes/recaudacion/?${query.toString()}`);
+  },
+  inscripciones: (params?: FiltrosReporte) => {
+    const query = new URLSearchParams();
+    if (params?.fecha_desde) query.append('fecha_desde', params.fecha_desde);
+    if (params?.fecha_hasta) query.append('fecha_hasta', params.fecha_hasta);
+    if (params?.club) query.append('club', String(params.club));
+    if (params?.competencia) query.append('evento', String(params.competencia));
+    if (params?.categoria) query.append('categoria', params.categoria);
+    if (params?.estado) query.append('estado', params.estado);
+    return api.get<ReporteInscripciones>(`/reportes/inscripciones/?${query.toString()}`);
+  },
+  asistencia: (params?: FiltrosReporte) => {
+    const query = new URLSearchParams();
+    if (params?.fecha_desde) query.append('fecha_desde', params.fecha_desde);
+    if (params?.fecha_hasta) query.append('fecha_hasta', params.fecha_hasta);
+    if (params?.club) query.append('club', String(params.club));
+    return api.get<ReporteAsistencia>(`/reportes/asistencia/?${query.toString()}`);
+  },
+  exportExcelRecaudacion: (params?: FiltrosReporte) => {
+    const query = new URLSearchParams();
+    if (params?.fecha_desde) query.append('fecha_desde', params.fecha_desde);
+    if (params?.fecha_hasta) query.append('fecha_hasta', params.fecha_hasta);
+    if (params?.club) query.append('club', String(params.club));
+    if (params?.metodo_pago) query.append('metodo_pago', params.metodo_pago);
+    if (params?.categoria) query.append('categoria', params.categoria);
+    if (params?.estado_pago) query.append('estado_pago', params.estado_pago);
+    return api.get(`/reportes/export_excel_recaudacion/?${query.toString()}`, { responseType: 'blob' }).then(r => r.data);
+  },
+  exportPdfRecaudacion: (params?: FiltrosReporte) => {
+    const query = new URLSearchParams();
+    if (params?.fecha_desde) query.append('fecha_desde', params.fecha_desde);
+    if (params?.fecha_hasta) query.append('fecha_hasta', params.fecha_hasta);
+    if (params?.club) query.append('club', String(params.club));
+    if (params?.metodo_pago) query.append('metodo_pago', params.metodo_pago);
+    if (params?.categoria) query.append('categoria', params.categoria);
+    if (params?.estado_pago) query.append('estado_pago', params.estado_pago);
+    return api.get(`/reportes/export_pdf_recaudacion/?${query.toString()}`, { responseType: 'blob' }).then(r => r.data);
+  },
+  exportExcelInscripciones: (params?: FiltrosReporte) => {
+    const query = new URLSearchParams();
+    if (params?.fecha_desde) query.append('fecha_desde', params.fecha_desde);
+    if (params?.fecha_hasta) query.append('fecha_hasta', params.fecha_hasta);
+    if (params?.club) query.append('club', String(params.club));
+    if (params?.competencia) query.append('evento', String(params.competencia));
+    if (params?.categoria) query.append('categoria', params.categoria);
+    if (params?.estado) query.append('estado', params.estado);
+    return api.get(`/reportes/export_excel_inscripciones/?${query.toString()}`, { responseType: 'blob' }).then(r => r.data);
+  },
+  exportPdfInscripciones: (params?: FiltrosReporte) => {
+    const query = new URLSearchParams();
+    if (params?.fecha_desde) query.append('fecha_desde', params.fecha_desde);
+    if (params?.fecha_hasta) query.append('fecha_hasta', params.fecha_hasta);
+    if (params?.club) query.append('club', String(params.club));
+    if (params?.competencia) query.append('evento', String(params.competencia));
+    if (params?.categoria) query.append('categoria', params.categoria);
+    if (params?.estado) query.append('estado', params.estado);
+    return api.get(`/reportes/export_pdf_inscripciones/?${query.toString()}`, { responseType: 'blob' }).then(r => r.data);
+  },
+  exportExcelAsistencia: (params?: FiltrosReporte) => {
+    const query = new URLSearchParams();
+    if (params?.fecha_desde) query.append('fecha_desde', params.fecha_desde);
+    if (params?.fecha_hasta) query.append('fecha_hasta', params.fecha_hasta);
+    if (params?.club) query.append('club', String(params.club));
+    return api.get(`/reportes/export_excel_asistencia/?${query.toString()}`, { responseType: 'blob' }).then(r => r.data);
+  },
+  exportPdfAsistencia: (params?: FiltrosReporte) => {
+    const query = new URLSearchParams();
+    if (params?.fecha_desde) query.append('fecha_desde', params.fecha_desde);
+    if (params?.fecha_hasta) query.append('fecha_hasta', params.fecha_hasta);
+    if (params?.club) query.append('club', String(params.club));
+    return api.get(`/reportes/export_pdf_asistencia/?${query.toString()}`, { responseType: 'blob' }).then(r => r.data);
+  },
+};
+
+export function unwrapList<T>(data: T[] | { results: T[]; count: number }): T[] {
+  return Array.isArray(data) ? data : data.results;
+}
 
 export default api;

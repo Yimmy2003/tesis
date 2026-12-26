@@ -7,7 +7,8 @@ import { ConfirmModal } from '../components/ui/ConfirmModal';
 import type { Socio, Club } from '../types';
 
 export function SociosPage() {
-  const [search, setSearch] = useState('');
+  const [searchTerm, setSearchTerm] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
   const [filtroEstado, setFiltroEstado] = useState<string>('todos');
   const [filtroClub, setFiltroClub] = useState<string>('');
   const navigate = useNavigate();
@@ -19,18 +20,24 @@ export function SociosPage() {
     socio: Socio | null;
   }>({ show: false, socio: null });
 
+  const handleSearchSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setSearchQuery(searchTerm.trim());
+  };
+
   const { data: clubes = [] } = useQuery({
     queryKey: ['clubs'],
     queryFn: () => clubService.getAll().then((r) => r.data),
   });
 
   const { data: socios, isLoading } = useQuery({
-    queryKey: ['socios', filtroEstado, filtroClub],
+    queryKey: ['socios', filtroEstado, filtroClub, searchQuery],
     queryFn: () => {
       const params: Record<string, string> = {};
       if (filtroEstado === 'activos') params.activo = 'true';
       else if (filtroEstado === 'inactivos') params.activo = 'false';
       if (filtroClub) params.club_id = filtroClub;
+      if (searchQuery) params.buscar = searchQuery;
       return socioService.getAll(params).then((r) => r.data);
     },
   });
@@ -44,10 +51,6 @@ export function SociosPage() {
     },
     onError: () => addToast('Error al eliminar el socio', 'error'),
   });
-
-  const filterSocios = socios?.filter((s: Socio) =>
-    `${s.nombre} ${s.apellido} ${s.numero_documento}`.toLowerCase().includes(search.toLowerCase())
-  );
 
   if (isLoading) return <div className="text-center py-8 text-slate-500">Cargando...</div>;
 
@@ -63,14 +66,27 @@ export function SociosPage() {
         </Link>
       </div>
 
-      <div className="flex flex-col sm:flex-row gap-3">
-        <input
-          type="text"
-          placeholder="Buscar por nombre o documento..."
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          className="flex-1 p-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-        />
+      <form onSubmit={handleSearchSubmit} className="flex flex-col sm:flex-row gap-3 w-full">
+        <div className="flex-1 flex gap-2">
+          <input
+            type="text"
+            placeholder="Buscar por nombre o documento..."
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            className="flex-1 p-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+          />
+          <button
+            type="submit"
+            className="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 transition-colors flex items-center justify-center"
+            title="Buscar"
+          >
+            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+            </svg>
+          </button>
+        </div>
+      </form>
+      <div className="flex flex-col sm:flex-row gap-3 w-full">
         <select
           value={filtroClub}
           onChange={(e) => setFiltroClub(e.target.value)}
@@ -105,7 +121,7 @@ export function SociosPage() {
             </tr>
           </thead>
           <tbody>
-            {filterSocios?.map((s: Socio) => (
+            {socios?.map((s: Socio) => (
               <tr key={s.id} className={`border-t border-slate-100 hover:bg-slate-50 ${s.estado !== 'ACTIVO' ? 'opacity-60' : ''}`}>
                 <td className="p-3">
                   <div className="font-medium text-slate-800">{s.nombre} {s.apellido}</div>
@@ -149,7 +165,7 @@ export function SociosPage() {
         </table>
 
         <div className="sm:hidden divide-y divide-slate-100">
-          {filterSocios?.map((s: Socio) => (
+          {socios?.map((s: Socio) => (
             <div key={s.id} className={`p-4 space-y-2 ${s.estado !== 'ACTIVO' ? 'opacity-60' : ''}`}>
               <div className="flex items-start justify-between">
                 <div>
@@ -176,7 +192,7 @@ export function SociosPage() {
           ))}
         </div>
 
-        {(!filterSocios || filterSocios.length === 0) && (
+        {(!socios || socios.length === 0) && (
           <div className="p-8 text-center text-slate-500">
             No hay socios registrados
           </div>

@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { deportivoService, asistenciaService, horarioService, clubService } from '../services/api';
 import { useToast } from '../hooks/useToast';
 import type { Asistencia, Deportista, Horario } from '../types';
+import { ColorBadge } from '../components/ui/ColorBadge';
 
 const categorias = ['6', '7', '8', '9', '10', '11', '12', '13-14', '15-17', '18-24', '25+'];
 
@@ -51,14 +52,11 @@ export function AsistenciaPage() {
 
   useEffect(() => {
     if (!horariosDisponibles.some((h) => h.id === horarioSeleccionado)) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setHorarioSeleccionado(null);
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setRegistros({});
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setGuardado(false);
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setMarcarTodos(false);
+        // eslint-disable-next-line react-hooks/set-state-in-effect
+        setHorarioSeleccionado(null);
+        setRegistros({});
+        setGuardado(false);
+        setMarcarTodos(false);
     }
   }, [horariosDisponibles, horarioSeleccionado]);
 
@@ -81,11 +79,8 @@ export function AsistenciaPage() {
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setExcepciones({});
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     setRegistros({});
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     setGuardado(false);
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     setMarcarTodos(false);
   }, [horarioSeleccionado, fechaSeleccionada]);
 
@@ -143,19 +138,16 @@ export function AsistenciaPage() {
       asistenciasExistentes.forEach((a: Asistencia) => {
         map[a.deportista] = { presente: a.presente, observaciones: a.observaciones, esExcepcion: false };
       });
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setRegistros(map);
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setGuardado(true);
+        // eslint-disable-next-line react-hooks/set-state-in-effect
+        setRegistros(map);
+        setGuardado(true);
     } else if (horarioSeleccionado) {
       const map: Record<number, { presente: boolean; observaciones: string; esExcepcion: boolean }> = {};
       deportistasPrecargados.forEach((d: Deportista) => {
         map[d.id] = { presente: false, observaciones: '', esExcepcion: false };
       });
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setRegistros(map);
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setGuardado(false);
+        setRegistros(map);
+        setGuardado(false);
     }
   }, [asistenciasExistentes, deportistasPrecargados, horarioSeleccionado]);
 
@@ -368,9 +360,7 @@ export function AsistenciaPage() {
                 {deportistasFiltrados.length > 0 && (
                   <div className="flex items-center gap-2">
                     <span className="text-slate-500">Asistencia:</span>
-                    <span className="font-semibold text-blue-600">
-                      {Math.round((totalPresentes / deportistasFiltrados.length) * 100)}%
-                    </span>
+                    <ColorBadge porcentaje={Math.round((totalPresentes / deportistasFiltrados.length) * 100)} showPercentage={true} size="sm" />
                   </div>
                 )}
                 {guardado && (

@@ -18,7 +18,7 @@ interface ApiError {
 }
 
 const estilos = ['libre', 'espalda', 'mariposa', 'pecho'] as const;
-type TabType = 'cronometro' | 'manual';
+type TabType = 'cronometro' | 'manual' | 'estadisticas';
 
 export function TiemposPage() {
   const [searchParams] = useSearchParams();
@@ -33,6 +33,9 @@ export function TiemposPage() {
   const [pendingTime, setPendingTime] = useState<number | null>(null);
   const { addToast } = useToast();
 
+  const [fechaDesdeStats, setFechaDesdeStats] = useState<string>('');
+  const [fechaHastaStats, setFechaHastaStats] = useState<string>('');
+
   const stopwatch = useStopwatch();
 
   const { data: deportistas = [] } = useQuery({
@@ -40,11 +43,18 @@ export function TiemposPage() {
     queryFn: () => deportivoService.getAll({ activo: 'true' }).then((r) => unwrapList<Deportista>(r.data)),
   });
 
+  const { data: estadisticas } = useQuery({
+    queryKey: ['tiempos-estadisticas', deportistaId, fechaDesdeStats, fechaHastaStats],
+    queryFn: () => deportivoService.getTiemposEstadisticas(deportistaId, fechaDesdeStats, fechaHastaStats).then((r) => r.data),
+    enabled: !!deportistaId,
+  });
+
   const createMutation = useMutation({
     mutationFn: (data: { Deportista: number; estilo: string; tiempo_segundos: number }) =>
       tiempoService.create(data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['tiempos'] });
+      queryClient.invalidateQueries({ queryKey: ['tiempos-estadisticas'] });
     },
   });
 
@@ -114,9 +124,16 @@ export function TiemposPage() {
     });
   };
 
+  const formatTiempo = (segundos: number | null) => {
+    if (!segundos) return '—';
+    const m = Math.floor(segundos / 60);
+    const s = (segundos % 60).toFixed(2).padStart(5, '0');
+    return `${m}:${s}`;
+  };
+
   return (
-    <div className="max-w-md mx-auto space-y-4">
-      <h1 className="text-2xl font-bold text-slate-800">Registrar Tiempo</h1>
+    <div className="max-w-3xl mx-auto space-y-4">
+      <h1 className="text-2xl font-bold text-slate-800">Registrar Tiempos</h1>
 
       {/* Tabs */}
       <div className="flex bg-slate-100 rounded-lg p-1">
@@ -139,6 +156,16 @@ export function TiemposPage() {
           }`}
         >
           ✏️ Manual
+        </button>
+        <button
+          onClick={() => setActiveTab('estadisticas')}
+          className={`flex-1 py-2.5 rounded-md text-sm font-medium transition-colors ${
+            activeTab === 'estadisticas'
+              ? 'bg-white text-blue-600 shadow-sm'
+              : 'text-slate-600 hover:text-slate-800'
+          }`}
+        >
+          📊 Estadísticas
         </button>
       </div>
 
@@ -235,11 +262,20 @@ export function TiemposPage() {
             </>
           )}
         </div>
-      ) : (
+      ) : activeTab === 'manual' ? (
         <ManualForm
           deportistaId={deportistaId}
           isPending={createMutation.isPending}
           onSubmit={handleManualSubmit}
+        />
+      ) : (
+        <EstadisticasForm
+          estadisticas={estadisticas}
+          fechaDesde={fechaDesdeStats}
+          fechaHasta={fechaHastaStats}
+          onFechaDesdeChange={setFechaDesdeStats}
+          onFechaHastaChange={setFechaHastaStats}
+          formatTiempo={formatTiempo}
         />
       )}
     </div>
@@ -313,5 +349,107 @@ function ManualForm({
         {isPending ? 'Guardando...' : 'Guardar Tiempo'}
       </button>
     </form>
+  );
+}
+
+function EstadisticasForm({
+  estadisticas,
+  fechaDesde,
+  fechaHasta,
+  onFechaDesdeChange,
+  onFechaHastaChange,
+  formatTiempo,
+}: {
+  estadisticas: Record<string, {
+    mejor_tiempo: number | null;
+    peor_tiempo: number | null;
+    promedio: number | null;
+    total_registros: number;
+    ultimo_tiempo: number | null;
+    fecha_mejor_tiempo: string | null;
+    ultima_fecha: string | null;
+  }> | null | undefined;
+  fechaDesde: string;
+  fechaHasta: string;
+  onFechaDesdeChange: (value: string) => void;
+  onFechaHastaChange: (value: string) => void;
+  formatTiempo: (segundos: number | null) => string;
+}) {
+  const hoy = new Date().toISOString().split('T')[0];
+
+  const estilos = ['libre', 'espalda', 'mariposa', 'pecho'] as const;
+  const estiloLabels = { libre: 'Crol (Libre)', espalda: 'Espalda', mariposa: 'Mariposa', pecho: 'Pecho' };
+
+  return (
+    <div className="bg-white p-6 rounded-lg shadow-sm border border-slate-200 space-y-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-xl">
+        <div>
+          <label className="block text-sm font-medium text-slate-700 mb-1">Desde</label>
+          <input
+            type="date"
+            value={fechaDesde}
+            onChange={(e) => onFechaDesdeChange(e.target.value)}
+            min="2020-01-01"
+            max={hoy}
+            className="w-full p-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+          />
+        </div>
+        <div>
+          <label className="block text-sm font-medium text-slate-700 mb-1">Hasta</label>
+          <input
+            type="date"
+            value={fechaHasta}
+            onChange={(e) => onFechaHastaChange(e.target.value)}
+            min="2020-01-01"
+            max={hoy}
+            className="w-full p-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+          />
+        </div>
+      </div>
+
+      {!estadisticas ? (
+        <div className="text-center py-8 text-slate-500">Seleccioná un deportista para ver estadísticas</div>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="bg-slate-50 text-left">
+                <th className="p-3 font-medium text-slate-600">Estilo</th>
+                <th className="p-3 font-medium text-slate-600 text-right">Mejor</th>
+                <th className="p-3 font-medium text-slate-600 text-right">Peor</th>
+                <th className="p-3 font-medium text-slate-600 text-right">Promedio</th>
+                <th className="p-3 font-medium text-slate-600 text-center">Registros</th>
+                <th className="p-3 font-medium text-slate-600 text-right">Último</th>
+                <th className="p-3 font-medium text-slate-600">Fecha mejor</th>
+              </tr>
+            </thead>
+            <tbody>
+              {estilos.map((estilo) => {
+                const stats = estadisticas?.[estilo];
+                if (!stats || stats.total_registros === 0) {
+                  return (
+                    <tr key={estilo} className="border-t border-slate-100">
+                      <td className="p-3 font-medium text-slate-700">{estiloLabels[estilo]}</td>
+                      <td className="p-3 text-slate-400 text-right" colSpan={6}>Sin registros</td>
+                    </tr>
+                  );
+                }
+                return (
+                  <tr key={estilo} className="border-t border-slate-100 hover:bg-slate-50">
+                    <td className="p-3 font-medium text-slate-700">{estiloLabels[estilo]}</td>
+                    <td className="p-3 font-bold text-green-600 text-right font-mono">{formatTiempo(stats.mejor_tiempo)}</td>
+                    <td className="p-3 text-red-600 text-right font-mono">{formatTiempo(stats.peor_tiempo)}</td>
+                    <td className="p-3 text-slate-600 text-right font-mono">{formatTiempo(stats.promedio)}</td>
+                    <td className="p-3 text-center text-slate-600">{stats.total_registros}</td>
+                    <td className="p-3 text-right font-mono text-blue-600">{formatTiempo(stats.ultimo_tiempo)}</td>
+                    <td className="p-3 text-xs text-slate-500">{stats.fecha_mejor_tiempo ? new Date(stats.fecha_mejor_tiempo).toLocaleDateString() : '—'}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
   );
 }

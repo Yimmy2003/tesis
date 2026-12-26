@@ -42,9 +42,12 @@ export function LoginPage() {
       <Watermark placement="arriba" />
 
       <div className="w-full max-w-md mx-4 sm:mx-0 p-6 sm:p-8 bg-white rounded-lg shadow-md relative z-10">
-        <h1 className="text-2xl font-bold text-center mb-6 text-slate-800">
-          AquaTrack
-        </h1>
+        <div className="flex flex-col items-center mb-6">
+          <img src="/logo-institucional.webp" alt="Logo institucional" className="h-24 w-auto max-w-[180px] object-contain mb-3" />
+          <h1 className="text-2xl font-bold text-center text-slate-800">
+            AquaTrack
+          </h1>
+        </div>
         
         <form onSubmit={handleSubmit} className="space-y-4">
           {error && (

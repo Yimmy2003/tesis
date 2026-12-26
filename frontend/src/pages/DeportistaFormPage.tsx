@@ -58,6 +58,7 @@ export function DeportistaFormPage() {
     nombre: '',
     apellido: '',
     fecha_nacimiento: '',
+    tipo_identificacion: 'CEDULA' as 'CEDULA' | 'PASAPORTE',
     numero_documento: '',
     direccion: '',
     tipo_sangre: '',
@@ -158,14 +159,27 @@ export function DeportistaFormPage() {
 
   const tituloRepresentante = esMenor ? 'Representante Legal' : 'Contacto de Emergencia';
 
+  const getApiError = (error: unknown, fallback: string) => {
+    const data = (error as { response?: { data?: unknown } })?.response?.data;
+    if (!data || typeof data !== 'object') return fallback;
+    const record = data as Record<string, unknown>;
+    if (typeof record.detail === 'string') return record.detail;
+    const messages: string[] = [];
+    for (const [key, val] of Object.entries(record)) {
+      if (Array.isArray(val)) messages.push(`${key}: ${val.map(String).join(', ')}`);
+      else if (typeof val === 'string') messages.push(`${key}: ${val}`);
+    }
+    return messages.length > 0 ? messages.join(' | ') : fallback;
+  };
+
   const createMutation = useMutation({
     mutationFn: deportivoService.create,
     onSuccess: () => {
       addToast('Deportista creado correctamente', 'success');
       navigate('/deportistas');
     },
-    onError: () => {
-      addToast('Error al crear deportista', 'error');
+    onError: (error: unknown) => {
+      addToast(getApiError(error, 'Error al crear deportista'), 'error');
     },
   });
 
@@ -257,7 +271,10 @@ export function DeportistaFormPage() {
       delete next.numero_documento;
       return next;
     });
-    if (value.length >= 10) {
+    const esCedula = formData.tipo_identificacion === 'CEDULA';
+    if (esCedula && value.length >= 10) {
+      verificarCedula(value);
+    } else if (!esCedula && value.trim().length >= 5) {
       verificarCedula(value);
     } else {
       setCedulaVerification({ show: false, personaId: null, nombre: '', apellido: '', fechaNacimiento: '', telefono: '', email: '', direccion: '', clubId: null, clubNombre: '', edad: null });
@@ -306,8 +323,27 @@ export function DeportistaFormPage() {
     if (d.nombre.trim().length < 2) newErrors.nombre = 'El nombre debe tener al menos 2 caracteres';
     if (d.apellido.trim().length < 2) newErrors.apellido = 'El apellido debe tener al menos 2 caracteres';
     if (!d.fecha_nacimiento) newErrors.fecha_nacimiento = 'La fecha de nacimiento es requerida';
+    if (d.fecha_nacimiento && d.fecha_nacimiento > localToday()) newErrors.fecha_nacimiento = 'La fecha de nacimiento no puede ser futura';
+    if (d.fecha_nacimiento) {
+      const edad = calcularEdad(d.fecha_nacimiento);
+      if (edad !== null && (edad < 5 || edad > 100)) newErrors.fecha_nacimiento = 'La edad debe estar entre 5 y 100 años';
+    }
     if (!d.club) newErrors.club = 'Debe seleccionar un club';
     if (mayorEdadTelefono && d.telefono.trim().length < 6) newErrors.telefono = 'El teléfono es requerido (mínimo 6 caracteres)';
+    if (d.numero_documento) {
+      if (d.tipo_identificacion === 'CEDULA') {
+        if (!/^\d{10}$/.test(d.numero_documento)) {
+          newErrors.numero_documento = 'La cédula ecuatoriana debe tener exactamente 10 dígitos numéricos';
+        }
+      } else {
+        const doc = d.numero_documento.trim();
+        if (doc.length < 5 || doc.length > 20) {
+          newErrors.numero_documento = 'El pasaporte debe tener entre 5 y 20 caracteres';
+        } else if (!/^[A-Za-z0-9\- ]+$/.test(doc)) {
+          newErrors.numero_documento = 'El pasaporte solo puede contener letras, números, espacios o guiones';
+        }
+      }
+    }
 
     representantes.forEach((rep, i) => {
       const prefix = `rep${i}`;
@@ -438,21 +474,43 @@ export function DeportistaFormPage() {
               )}
             </div>
 
-            <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">
-                Número de Documento
-              </label>
-              <input
-                type="text"
-                value={formData.numero_documento}
-                onChange={(e) => handleCedulaChange(e.target.value)}
-                className={inputClass('numero_documento')}
-                placeholder="Cédula o documento de identidad"
-                disabled={!!personaVinculada}
-              />
-              {errors.numero_documento && (
-                <p className="text-xs text-red-500 mt-1">{errors.numero_documento}</p>
-              )}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1">
+                  Tipo de Identificación
+                </label>
+                <select
+                  value={formData.tipo_identificacion}
+                  onChange={(e) => {
+                    const nextTipo = e.target.value as 'CEDULA' | 'PASAPORTE';
+                    setFormData({ ...formData, tipo_identificacion: nextTipo, numero_documento: '' });
+                    setErrors(prev => { const n={...prev}; delete n.numero_documento; return n; });
+                    setCedulaVerification({ show: false, personaId: null, nombre: '', apellido: '', fechaNacimiento: '', telefono: '', email: '', direccion: '', clubId: null, clubNombre: '', edad: null });
+                  }}
+                  className={inputClass()}
+                  disabled={!!personaVinculada}
+                >
+                  <option value="CEDULA">Cédula Ecuatoriana</option>
+                  <option value="PASAPORTE">Pasaporte Extranjero</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1">
+                  Número de Documento
+                </label>
+                <input
+                  type="text"
+                  value={formData.numero_documento}
+                  onChange={(e) => handleCedulaChange(e.target.value)}
+                  className={inputClass('numero_documento')}
+                  placeholder={formData.tipo_identificacion === 'CEDULA' ? '10 dígitos (ej: 0912345678)' : 'Número de pasaporte'}
+                  disabled={!!personaVinculada}
+                />
+                {errors.numero_documento && (
+                  <p className="text-xs text-red-500 mt-1">{errors.numero_documento}</p>
+                )}
+              </div>
             </div>
           </div>
 

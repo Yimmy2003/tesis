@@ -1,15 +1,17 @@
 import { useState, useMemo } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { asistenciaService, clubService, horarioService } from '../services/api';
 import { downloadCSV } from '../utils/csv';
 import type { Club } from '../types';
+import { DatePicker } from '../components/ui/DatePicker';
 
 export function HistorialAsistenciaPage() {
+  const queryClient = useQueryClient();
   const [clubesSeleccionados, setClubesSeleccionados] = useState<number[]>([]);
   const [horarioFiltro, setHorarioFiltro] = useState('');
-  const [fechaDesde, setFechaDesde] = useState('');
-  const [fechaHasta, setFechaHasta] = useState('');
+  const [dateRange, setDateRange] = useState<{ from: Date; to: Date } | null>(null);
   const [diaExpandido, setDiaExpandido] = useState<string | null>(null);
+  const [dateError, setDateError] = useState<string | undefined>(undefined);
 
   const { data: clubes = [] } = useQuery({
     queryKey: ['clubes', 'activos'],
@@ -21,14 +23,34 @@ export function HistorialAsistenciaPage() {
     queryFn: () => horarioService.getAll({ activo: 'true' }).then((r) => r.data),
   });
 
-  const { data: historial = [], isLoading } = useQuery({
+  const fechaDesde = dateRange ? `${dateRange.from.getFullYear()}-${String(dateRange.from.getMonth() + 1).padStart(2, '0')}-${String(dateRange.from.getDate()).padStart(2, '0')}` : '';
+  const fechaHasta = dateRange ? `${dateRange.to.getFullYear()}-${String(dateRange.to.getMonth() + 1).padStart(2, '0')}-${String(dateRange.to.getDate()).padStart(2, '0')}` : '';
+
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const maxDate = new Date(today);
+
+  const handleDateChange = (value: { from: Date; to: Date } | null) => {
+    setDateRange(value);
+    if (value) {
+      if (value.to < value.from) {
+        setDateError('La fecha final no puede ser anterior a la fecha inicial');
+      } else {
+        setDateError(undefined);
+      }
+    } else {
+      setDateError(undefined);
+    }
+  };
+
+  const { data: historial = [], isLoading, isFetching, isError, error: queryError } = useQuery({
     queryKey: ['asistencias', 'historial', clubesSeleccionados, fechaDesde, fechaHasta, horarioFiltro],
     queryFn: () => {
       return asistenciaService
         .getPorClubFecha(clubesSeleccionados, fechaDesde || undefined, fechaHasta || undefined, horarioFiltro ? Number(horarioFiltro) : undefined)
         .then((r) => r.data);
     },
-    enabled: clubesSeleccionados.length > 0,
+    enabled: clubesSeleccionados.length > 0 && !!fechaDesde && !!fechaHasta,
   });
 
   const resumen = useMemo(() => {
@@ -144,22 +166,16 @@ export function HistorialAsistenciaPage() {
                   ))}
                 </select>
               </div>
-              <div className="sm:w-44">
-                <label className="block text-sm font-medium text-slate-700 mb-1">Desde</label>
-                <input
-                  type="date"
-                  value={fechaDesde}
-                  onChange={(e) => setFechaDesde(e.target.value)}
-                  className="w-full p-2.5 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
-              <div className="sm:w-44">
-                <label className="block text-sm font-medium text-slate-700 mb-1">Hasta</label>
-                <input
-                  type="date"
-                  value={fechaHasta}
-                  onChange={(e) => setFechaHasta(e.target.value)}
-                  className="w-full p-2.5 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+              <div className="sm:w-80">
+                <DatePicker
+                  mode="range"
+                  label="Período de consulta *"
+                  required
+                  value={dateRange}
+                  onChange={handleDateChange}
+                  maxDate={maxDate}
+                  error={dateError}
+                  placeholder="Seleccionar período de consulta..."
                 />
               </div>
             </div>
@@ -167,13 +183,37 @@ export function HistorialAsistenciaPage() {
 
           {isLoading ? (
             <div className="bg-white p-8 rounded-lg shadow-sm border border-slate-200 text-center">
-              <p className="text-slate-500">Cargando historial...</p>
+              <div className="flex flex-col items-center gap-3">
+                <div className="animate-spin rounded-full h-8 w-8 border-3 border-blue-600 border-t-transparent"></div>
+                <p className="text-slate-600">Cargando historial...</p>
+              </div>
+            </div>
+          ) : isFetching ? (
+            <div className="bg-white p-8 rounded-lg shadow-sm border border-slate-200 text-center">
+              <div className="flex flex-col items-center gap-3">
+                <div className="animate-spin rounded-full h-8 w-8 border-3 border-blue-600 border-t-transparent"></div>
+                <p className="text-slate-500">Actualizando...</p>
+              </div>
+            </div>
+          ) : isError ? (
+            <div className="bg-white p-8 rounded-lg shadow-sm border border-slate-200 text-center">
+              <div className="text-red-500 text-4xl mb-3">⚠️</div>
+              <h3 className="text-lg font-medium text-red-700 mb-1">Error al cargar el historial</h3>
+              <p className="text-sm text-slate-600 mb-4">
+                {queryError instanceof Error ? queryError.message : 'No fue posible realizar la consulta. Inténtelo nuevamente.'}
+              </p>
+              <button
+                onClick={() => queryClient.invalidateQueries({ queryKey: ['asistencias'] })}
+                className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 text-sm"
+              >
+                Reintentar
+              </button>
             </div>
           ) : historial.length === 0 ? (
             <div className="bg-white p-12 rounded-lg shadow-sm border border-slate-200 text-center">
               <div className="text-slate-400 text-4xl mb-3">📊</div>
               <p className="text-slate-500">No hay registros de asistencia</p>
-              {(fechaDesde || fechaHasta || horarioFiltro) && (
+              {(dateRange || horarioFiltro) && (
                 <p className="text-xs text-slate-400 mt-1">Probá cambiando los filtros</p>
               )}
             </div>

@@ -7,11 +7,17 @@ import { ConfirmModal } from '../components/ui/ConfirmModal';
 import type { Club } from '../types';
 
 export function ClubesPage() {
-  const [search, setSearch] = useState('');
+  const [searchTerm, setSearchTerm] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
   const [filtroActivo, setFiltroActivo] = useState<string>('todos');
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { addToast } = useToast();
+
+  const handleSearchSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setSearchQuery(searchTerm.trim());
+  };
 
   const [deleteModal, setDeleteModal] = useState<{
     show: boolean;
@@ -24,11 +30,12 @@ export function ClubesPage() {
   }>({ show: false, club: null });
 
   const { data: clubes, isLoading } = useQuery({
-    queryKey: ['clubes', filtroActivo],
+    queryKey: ['clubes', filtroActivo, searchQuery],
     queryFn: () => {
       const params: Record<string, string> = {};
       if (filtroActivo === 'activos') params.activo = 'true';
       else if (filtroActivo === 'inactivos') params.activo = 'false';
+      if (searchQuery) params.buscar = searchQuery;
       return clubService.getAll(params).then((r) => r.data);
     },
   });
@@ -38,7 +45,6 @@ export function ClubesPage() {
       clubService.update(id, { activo: !activo }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['clubes'] });
-      setStatusModal({ show: false, club: null });
       addToast('Estado del club actualizado', 'success');
     },
     onError: () => addToast('Error al cambiar estado del club', 'error'),
@@ -48,15 +54,10 @@ export function ClubesPage() {
     mutationFn: (id: number) => clubService.delete(id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['clubes'] });
-      setDeleteModal({ show: false, club: null });
       addToast('Club eliminado correctamente', 'success');
     },
     onError: () => addToast('Error al eliminar el club', 'error'),
   });
-
-  const filterClubes = clubes?.filter((c: Club) =>
-    c.nombre.toLowerCase().includes(search.toLowerCase())
-  );
 
   if (isLoading) return <div className="text-center py-8 text-slate-500">Cargando...</div>;
 
@@ -72,14 +73,27 @@ export function ClubesPage() {
         </Link>
       </div>
 
-      <div className="flex flex-col sm:flex-row gap-3">
-        <input
-          type="text"
-          placeholder="Buscar por nombre..."
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          className="flex-1 p-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-        />
+      <form onSubmit={handleSearchSubmit} className="flex flex-col sm:flex-row gap-3 w-full">
+        <div className="flex-1 flex gap-2">
+          <input
+            type="text"
+            placeholder="Buscar por nombre..."
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            className="flex-1 p-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+          />
+          <button
+            type="submit"
+            className="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 transition-colors flex items-center justify-center"
+            title="Buscar"
+          >
+            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+            </svg>
+          </button>
+        </div>
+      </form>
+      <div className="flex flex-col sm:flex-row gap-3 w-full">
         <select
           value={filtroActivo}
           onChange={(e) => setFiltroActivo(e.target.value)}
@@ -103,7 +117,7 @@ export function ClubesPage() {
             </tr>
           </thead>
           <tbody>
-            {filterClubes?.map((c: Club) => (
+            {clubes?.map((c: Club) => (
               <tr key={c.id} className={`border-t border-slate-100 hover:bg-slate-50 ${!c.activo ? 'opacity-60' : ''}`}>
                 <td className="p-3">
                   <div className="flex items-center gap-3">
@@ -172,7 +186,7 @@ export function ClubesPage() {
         </table>
 
         <div className="sm:hidden divide-y divide-slate-100">
-          {filterClubes?.map((c: Club) => (
+          {clubes?.map((c: Club) => (
             <div key={c.id} className={`p-4 space-y-2 ${!c.activo ? 'opacity-60' : ''}`}>
               <div className="flex items-start justify-between">
                 <div className="flex items-center gap-3">
@@ -235,7 +249,7 @@ export function ClubesPage() {
           ))}
         </div>
 
-        {(!filterClubes || filterClubes.length === 0) && (
+        {(!clubes || clubes.length === 0) && (
           <div className="p-8 text-center text-slate-500">
             No hay clubes registrados
           </div>

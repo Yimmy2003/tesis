@@ -11,7 +11,8 @@ export type IconName =
   | 'search' | 'edit' | 'delete' | 'csv' | 'history'
   | 'eye' | 'check' | 'warning' | 'info' | 'money'
   | 'bank' | 'calendar' | 'filter' | 'sort' | 'download' | 'document'
-  | 'play' | 'pause' | 'stop' | 'clock';
+  | 'play' | 'pause' | 'stop' | 'clock' | 'chart'
+  | 'user-x';
 
 const icons: Record<IconName, (className?: string) => ReactNode> = {
   dashboard: (cn) => (
@@ -164,6 +165,16 @@ const icons: Record<IconName, (className?: string) => ReactNode> = {
   clock: (cn) => (
     <svg className={cn} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
       <circle cx="12" cy="12" r="9" /><path strokeLinecap="round" strokeLinejoin="round" d="M12 7v5l3 3" />
+    </svg>
+  ),
+  chart: (cn) => (
+    <svg className={cn} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m4-10v6a2 2 0 002 2h2a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2h2m4-10v6a2 2 0 002 2h2a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2h2" />
+    </svg>
+  ),
+  'user-x': (cn) => (
+    <svg className={cn} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2M18 11a4 4 0 000-8M15 14a1 1 0 011-1h2a1 1 0 011 1v2a1 1 0 01-1 1h-2a1 1 0 01-1-1v-2zM21 21l-6-6m2-2l-6-6" />
     </svg>
   ),
 };

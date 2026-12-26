@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>Reporte de Asistencia</title>
+    <style>
+        @page { size: A4 landscape; margin: 1.5cm; }
+        body { font-family: 'DejaVu Sans', Arial, sans-serif; font-size: 10px; color: #333; line-height: 1.4; }
+        .header { text-align: center; margin-bottom: 20px; border-bottom: 2px solid #2C3E50; padding-bottom: 10px; }
+        .header h1 { margin: 0; color: #2C3E50; font-size: 18px; }
+        .header p { margin: 5px 0; color: #666; font-size: 11px; }
+        .filtros { background: #f8f9fa; padding: 10px; border-radius: 4px; margin-bottom: 20px; font-size: 9px; }
+        .filtros strong { color: #2C3E50; }
+        .resumen { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 20px; }
+        .resumen-card { background: #2C3E50; color: white; padding: 15px; border-radius: 4px; text-align: center; }
+        .resumen-card.green { background: #27AE60; }
+        .resumen-card.red { background: #E74C3C; }
+        .resumen-card.purple { background: #8E44AD; }
+        .resumen-card .valor { font-size: 20px; font-weight: bold; }
+        .resumen-card .label { font-size: 10px; opacity: 0.9; }
+        table { width: 100%; border-collapse: collapse; margin-bottom: 20px; font-size: 9px; }
+        th { background: #2C3E50; color: white; padding: 8px; text-align: left; font-weight: 600; }
+        td { padding: 6px 8px; border-bottom: 1px solid #eee; }
+        tr:nth-child(even) td { background: #f8f9fa; }
+        .section-title { font-size: 12px; font-weight: bold; color: #2C3E50; margin: 15px 0 8px; border-bottom: 1px solid #2C3E50; padding-bottom: 4px; }
+        .text-right { text-align: right; }
+        .text-center { text-align: center; }
+        .ok { color: #1e7e34; font-weight: 600; }
+        .bad { color: #c0392b; font-weight: 600; }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>Reporte de Asistencia - AquaTrack</h1>
+        <p>Generado: {{ fecha_generacion }}</p>
+    </div>
+
+    <div class="filtros">
+        <strong>Filtros aplicados:</strong>
+        {% if filtros.fecha_desde %} Desde: {{ filtros.fecha_desde }} {% endif %}
+        {% if filtros.fecha_hasta %} Hasta: {{ filtros.fecha_hasta }} {% endif %}
+        {% if filtros.club_id %} Club ID: {{ filtros.club_id }} {% endif %}
+        {% if not filtros.fecha_desde and not filtros.fecha_hasta and not filtros.club_id %} Ninguno (todos los registros) {% endif %}
+    </div>
+
+    <div class="resumen">
+        <div class="resumen-card">
+            <div class="valor">{{ data.resumen.total_registros }}</div>
+            <div class="label">Total Registros</div>
+        </div>
+        <div class="resumen-card green">
+            <div class="valor">{{ data.resumen.presentes }}</div>
+            <div class="label">Presentes</div>
+        </div>
+        <div class="resumen-card red">
+            <div class="valor">{{ data.resumen.ausentes }}</div>
+            <div class="label">Ausentes</div>
+        </div>
+        <div class="resumen-card purple">
+            <div class="valor">{{ data.resumen.porcentaje }}%</div>
+            <div class="label">% Asistencia</div>
+        </div>
+    </div>
+
+    <div class="section-title">Asistencia por día</div>
+    <table>
+        <thead>
+            <tr>
+                <th>Fecha</th>
+                <th class="text-right">Total</th>
+                <th class="text-right">Presentes</th>
+                <th class="text-right">Ausentes</th>
+                <th class="text-right">% Asistencia</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for item in data.por_dia %}
+            <tr>
+                <td>{{ item.fecha }}</td>
+                <td class="text-right">{{ item.total }}</td>
+                <td class="text-right">{{ item.presentes }}</td>
+                <td class="text-right">{{ item.ausentes }}</td>
+                <td class="text-right">{{ item.porcentaje }}%</td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="5" class="text-center">Sin datos</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+    <div class="section-title">Asistencia por club</div>
+    <table>
+        <thead>
+            <tr>
+                <th>Club</th>
+                <th class="text-right">Total</th>
+                <th class="text-right">Presentes</th>
+                <th class="text-right">Ausentes</th>
+                <th class="text-right">% Asistencia</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for item in data.por_club %}
+            <tr>
+                <td>{{ item.club_nombre }}</td>
+                <td class="text-right">{{ item.total }}</td>
+                <td class="text-right">{{ item.presentes }}</td>
+                <td class="text-right">{{ item.ausentes }}</td>
+                <td class="text-right">{{ item.porcentaje }}%</td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="5" class="text-center">Sin datos</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+    <div class="section-title">Detalle (primeros 1000 registros)</div>
+    <table>
+        <thead>
+            <tr>
+                <th>Fecha</th>
+                <th>Horario</th>
+                <th>Deportista</th>
+                <th>Club</th>
+                <th>Estado</th>
+                <th>Observaciones</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for item in data.detalle %}
+            <tr>
+                <td>{{ item.fecha|date:"d/m/Y" }}</td>
+                <td>{% if item.horario__hora %}{{ item.horario__hora|time:"H:i" }}{% endif %} {{ item.horario__etiqueta }}</td>
+                <td>{{ item.deportista__persona__nombre }} {{ item.deportista__persona__apellido }}</td>
+                <td>{{ item.deportista__club__nombre|default:"Sin club" }}</td>
+                <td class="{% if item.presente %}ok{% else %}bad{% endif %}">{% if item.presente %}Presente{% else %}Ausente{% endif %}</td>
+                <td>{{ item.observaciones|default:"" }}</td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="6" class="text-center">Sin datos</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</body>
+</html>

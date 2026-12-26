@@ -15,7 +15,7 @@ from api.models import (
     Categoria,
     Club,
     Competencia,
-    ConfigPago,
+    Tarifa,
     Deportista,
     Horario,
     PagoHistorial,
@@ -337,7 +337,7 @@ class Command(BaseCommand):
             ('Clubes', Club.objects.all()),
             ('Personas', Persona.objects.all()),
             ('Categorías', Categoria.objects.all()),
-            ('Configuración de pago', ConfigPago.objects.all()),
+            ('Configuración de pago', Tarifa.objects.all()),
         ]
         eliminados = {}
         for nombre, consulta in consultas:
@@ -642,9 +642,9 @@ class Command(BaseCommand):
             deportista.horarios.set([horarios[clave] for clave in claves])
 
     def _crear_config(self):
-        config, _ = ConfigPago.objects.update_or_create(
+        config, _ = Tarifa.objects.update_or_create(
             singleton=True,
-            defaults={'monto_mensual': Decimal('30.00'), 'dia_limite_pagos': 10},
+            defaults={'monto_mensual': Decimal('30.00'), 'dia_limite_pagos': 10, 'activa': True},
         )
         return config
 

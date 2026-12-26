@@ -1,0 +1,15 @@
+[Unit]
+Description=AquaTrack Gunicorn
+After=network.target
+
+[Service]
+User=www-data
+Group=www-data
+WorkingDirectory=/opt/aquatrack/backend
+EnvironmentFile=/opt/aquatrack/backend/.env
+ExecStart=/opt/aquatrack/backend/.venv/bin/gunicorn core.wsgi:application --bind 127.0.0.1:8000 --workers 3 --timeout 120
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

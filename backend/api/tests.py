@@ -15,7 +15,7 @@ from rest_framework.test import APITestCase
 from rest_framework import status
 from datetime import date, datetime, time, timedelta, timezone as dt_timezone
 
-from .models import Usuario, Persona, Deportista, Tiempo, ConfigPago, Socio, Club, PertenenciaSocioClub, SocioDeportista, PagoHistorial, Horario, Asistencia
+from .models import Usuario, Persona, Deportista, Tiempo, Tarifa, Socio, Club, PertenenciaSocioClub, SocioDeportista, PagoHistorial, Horario, Asistencia
 
 
 class DeportistaModelTest(TestCase):
@@ -307,7 +307,7 @@ class MesCorrespondienteTest(APITestCase):
         )
         self.client.force_authenticate(user=self.admin)
         self.club = Club.objects.create(nombre='Club Test', direccion='Dir', activo=True)
-        self.config = ConfigPago.objects.create(monto_mensual=50.00)
+        self.config = Tarifa.objects.create(monto_mensual=50.00)
         persona = Persona.objects.create(
             nombre='Carlos', apellido='Meses',
             fecha_nacimiento=date(2010, 3, 15)
@@ -443,7 +443,7 @@ class TransicionNovatoNadadorTest(APITestCase):
         )
         self.client.force_authenticate(user=self.admin)
         self.club = Club.objects.create(nombre='Club Test', direccion='Dir', activo=True)
-        self.config = ConfigPago.objects.create(monto_mensual=50.00)
+        self.config = Tarifa.objects.create(monto_mensual=50.00)
         persona = Persona.objects.create(
             nombre='Carlos', apellido='Transicion',
             fecha_nacimiento=date(2010, 3, 15)
@@ -544,7 +544,7 @@ class PagoModuleTest(APITestCase):
         )
         self.client.force_authenticate(user=self.admin)
         self.club = Club.objects.create(nombre='Club Test', direccion='Dir', activo=True)
-        self.config = ConfigPago.objects.create(monto_mensual=50.00)
+        self.config = Tarifa.objects.create(monto_mensual=50.00)
         self.persona = Persona.objects.create(
             nombre='Juan', apellido='Novato',
             fecha_nacimiento=date(2010, 5, 15)
@@ -726,7 +726,7 @@ class PagoModuleTest(APITestCase):
         response = self.client.delete(f'/api/pagos/{pago.id}/')
         self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
 
-    # --- ConfigPago ---
+    # --- Tarifa ---
 
     def test_config_pago_get(self):
         response = self.client.get('/api/config-pago/config/')
@@ -758,15 +758,17 @@ class PagoModuleTest(APITestCase):
         self.assertEqual(response.data['por_mes'], [])
 
     def test_resumen_financiero_con_datos(self):
+        mes_actual = timezone.localdate().replace(day=1)
+        mes_anterior = (mes_actual - timedelta(days=1)).replace(day=1)
         PagoHistorial.objects.create(
             Deportista=self.novato, monto=50, metodo_pago='efectivo', usuario=self.admin,
             fecha_pago=timezone.now() - timedelta(days=10),
-            mes_correspondiente=(timezone.localdate() - timedelta(days=10)).replace(day=1)
+            mes_correspondiente=mes_anterior
         )
         PagoHistorial.objects.create(
             Deportista=self.novato, monto=75, metodo_pago='transferencia', usuario=self.admin,
             fecha_pago=timezone.now() - timedelta(days=5),
-            mes_correspondiente=(timezone.localdate() - timedelta(days=5)).replace(day=1)
+            mes_correspondiente=mes_actual
         )
         response = self.client.get('/api/pagos/resumen_financiero/')
         self.assertEqual(response.status_code, status.HTTP_200_OK)
@@ -861,20 +863,22 @@ class PagoModuleTest(APITestCase):
         self.assertEqual(float(response.data['total_general']), 100.0)
 
     def test_resumen_financiero_semana_y_mes(self):
+        mes_actual = timezone.localdate().replace(day=1)
+        mes_anterior = (mes_actual - timedelta(days=1)).replace(day=1)
         PagoHistorial.objects.create(
             Deportista=self.novato, monto=30, usuario=self.admin,
             fecha_pago=timezone.now() - timedelta(days=2),
-            mes_correspondiente=(timezone.localdate() - timedelta(days=2)).replace(day=1)
+            mes_correspondiente=mes_actual
         )
         PagoHistorial.objects.create(
             Deportista=self.novato, monto=80, usuario=self.admin,
-            fecha_pago=timezone.now() - timedelta(days=15),
-            mes_correspondiente=(timezone.localdate() - timedelta(days=15)).replace(day=1)
+            fecha_pago=timezone.now() - timedelta(days=40),
+            mes_correspondiente=mes_anterior
         )
         response = self.client.get('/api/pagos/resumen_financiero/')
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertGreaterEqual(response.data['semana']['total'], 30)
-        self.assertGreaterEqual(response.data['mes']['total'], 110)
+        self.assertGreaterEqual(float(response.data['semana']['total']), 30)
+        self.assertGreaterEqual(float(response.data['mes']['total']), 30)
 
     def test_anular_ambos_pagos_deja_estado_limpio(self):
         mes1 = str((timezone.localdate() - timedelta(days=65)).replace(day=1))
@@ -1474,7 +1478,7 @@ class IntegridadPagosP0Test(APITestCase):
         )
         self.client.force_authenticate(user=self.admin)
         self.club = Club.objects.create(nombre='Club Test', direccion='Dir', activo=True)
-        self.config = ConfigPago.objects.create(monto_mensual=50.00)
+        self.config = Tarifa.objects.create(monto_mensual=50.00)
 
     def _novato(self, entrada=None, **kwargs):
         persona = Persona.objects.create(
@@ -1635,7 +1639,7 @@ class AuditoriaAnulacionTest(APITestCase):
         )
         self.client.force_authenticate(user=self.admin)
         self.club = Club.objects.create(nombre='Club Test', direccion='Dir', activo=True)
-        self.config = ConfigPago.objects.create(monto_mensual=50.00)
+        self.config = Tarifa.objects.create(monto_mensual=50.00)
         persona = Persona.objects.create(
             nombre='Carlos', apellido='Auditoria',
             fecha_nacimiento=date(2009, 3, 15)
@@ -1714,7 +1718,7 @@ class CobranzaEndpointTest(APITestCase):
         )
         self.client.force_authenticate(user=self.admin)
         self.club = Club.objects.create(nombre='Club Test', direccion='Dir', activo=True)
-        self.config = ConfigPago.objects.create(monto_mensual=50.00)
+        self.config = Tarifa.objects.create(monto_mensual=50.00)
 
     def _mes_actual(self):
         """Primer día del mes en curso (lo que usa /api/pagos/cobranza/)."""
@@ -1928,7 +1932,7 @@ class CobranzaEndpointTest(APITestCase):
 
 
 
-class ConfigPagoDiaLimiteTest(APITestCase):
+class TarifaDiaLimiteTest(APITestCase):
     """P1-3: dia_limite_pagos configurable entre 1 y 28."""
 
     def setUp(self):
@@ -1937,7 +1941,7 @@ class ConfigPagoDiaLimiteTest(APITestCase):
             password='admin123', rol='admin', is_staff=True
         )
         self.client.force_authenticate(user=self.admin)
-        self.config = ConfigPago.objects.create(monto_mensual=50.00)
+        self.config = Tarifa.objects.create(monto_mensual=50.00)
 
     def test_admin_puede_configurar_dia_limite(self):
         resp = self.client.patch('/api/config-pago/config/', {'dia_limite_pagos': 15}, format='json')
@@ -2473,7 +2477,7 @@ class ZonaHorariaGuayaquilTest(APITestCase):
         )
         self.client.force_authenticate(user=self.admin)
         self.club = Club.objects.create(nombre='Club TZ', direccion='Dir', activo=True)
-        self.config = ConfigPago.objects.create(monto_mensual=50.00, dia_limite_pagos=10)
+        self.config = Tarifa.objects.create(monto_mensual=50.00, dia_limite_pagos=10)
 
     def _novato(self, entrada=None):
         persona = Persona.objects.create(
@@ -2711,5 +2715,5 @@ class SeedDatosPruebaGuardTest(TestCase):
                 stdout=StringIO(),
             )
         self.assertTrue(Deportista.objects.exists())
-        self.assertTrue(ConfigPago.objects.exists())
+        self.assertTrue(Tarifa.objects.exists())
 

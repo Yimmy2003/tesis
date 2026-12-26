@@ -15,7 +15,7 @@ const navItems: NavItem[] = [
   { label: 'Dashboard', path: '/', icon: 'dashboard' },
   { label: 'Deportistas', path: '/deportistas', icon: 'swimmer' },
   { label: 'Socios', path: '/socios', icon: 'users' },
-  { label: 'Competencias', path: '/competencias', icon: 'play' },
+  { label: 'Eventos', path: '/eventos', icon: 'calendar' },
   { label: 'Registrar Tiempos', path: '/tiempos', icon: 'timer' },
   { label: 'Asistencia', path: '/asistencia', icon: 'calendar' },
   { label: 'Historial Asistencia', path: '/asistencia/historial', icon: 'history' },
@@ -23,7 +23,7 @@ const navItems: NavItem[] = [
   { label: 'Clubes', path: '/clubes', icon: 'bank', adminOnly: true },
   { label: 'Pagos', path: '/pagos', icon: 'payment', adminOnly: true },
   { label: 'Usuarios', path: '/usuarios', icon: 'users' },
-  { label: 'Agregar Profesor', path: '/agregar-profesor', icon: 'add-user', adminOnly: true },
+  { label: 'Reportes', path: '/reportes', icon: 'chart', adminOnly: true },
   { label: 'Configuración del Sistema', path: '/config', icon: 'settings', adminOnly: true },
 ];
 
@@ -40,18 +40,31 @@ export function Layout({ children }: { children: ReactNode }) {
 
   const navContent = (
     <>
-      <div className="p-4 border-b border-slate-700 flex items-center justify-between">
-        <div>
-          <h1 className="text-xl font-bold">AquaTrack</h1>
-          <p className="text-xs text-slate-400 mt-1 capitalize">{user?.rol}</p>
-        </div>
-        <button onClick={() => setMenuOpen(false)} className="text-white p-2.5 rounded hover:bg-slate-700 md:hidden">
+      <div className="relative border-b border-slate-700/60">
+        <button
+          onClick={() => setMenuOpen(false)}
+          className="absolute right-2 top-2 z-10 text-slate-300 p-2 rounded hover:bg-slate-700 md:hidden"
+          aria-label="Cerrar menú"
+        >
           <Icon name="close" className="w-5 h-5" />
         </button>
+        <div className="px-6 pt-6 pb-4">
+          <div className="w-full flex items-center justify-center">
+            <img
+              src="/logo-uleam-blanco.svg"
+              alt="Logo institucional ULEAM"
+              className="block w-full h-auto object-contain"
+            />
+          </div>
+          <div className="mt-4 text-center">
+            <h1 className="text-xl font-semibold tracking-wide leading-tight">AquaTrack</h1>
+            <p className="text-[11px] text-slate-400 mt-1 capitalize">{user?.rol}</p>
+          </div>
+        </div>
       </div>
-      <nav className="flex-1 p-2 space-y-1 overflow-y-auto">
+      <nav className="flex-1 px-3 pt-3 pb-2 space-y-1 overflow-y-auto">
         {visibleItems.map((item) => {
-          const isActive = location.pathname === item.path;
+          const isActive = location.pathname === item.path || (item.path !== '/' && location.pathname.startsWith(item.path + '/'));
           return (
             <Link
               key={item.path}
@@ -85,8 +98,11 @@ export function Layout({ children }: { children: ReactNode }) {
         <button onClick={() => setMenuOpen(!menuOpen)} className="p-2.5 rounded hover:bg-slate-700" aria-label="Menú">
           <Icon name="menu" className="w-6 h-6" />
         </button>
-        <h1 className="text-lg font-bold">AquaTrack</h1>
-        <span className="text-xs text-slate-400 capitalize">{user?.rol}</span>
+        <div className="flex items-center gap-2.5 min-w-0">
+          <img src="/logo-uleam-blanco.svg" alt="Logo institucional ULEAM" className="h-9 w-auto max-w-[120px] object-contain block shrink-0" />
+          <h1 className="text-lg font-bold truncate">AquaTrack</h1>
+        </div>
+        <span className="text-xs text-slate-400 capitalize shrink-0">{user?.rol}</span>
       </div>
 
       <div className="flex flex-1 min-h-0 relative z-10">

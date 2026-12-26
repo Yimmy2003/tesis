@@ -1,23 +1,23 @@
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { ConfigPagosSection } from './ConfigPagosSection';
+import { ConfigTarifaSection } from './ConfigTarifaSection';
 import { HorariosSection } from './HorariosSection';
 
-type Tab = 'pagos' | 'horarios';
+type Tab = 'tarifa' | 'horarios';
 
 const TABS: { id: Tab; label: string }[] = [
-  { id: 'pagos', label: 'Pagos' },
+  { id: 'tarifa', label: 'Tarifa' },
   { id: 'horarios', label: 'Horarios' },
 ];
 
 export function ConfiguracionPage() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const activeTab: Tab = searchParams.get('tab') === 'horarios' ? 'horarios' : 'pagos';
+  const activeTab: Tab = searchParams.get('tab') === 'horarios' ? 'horarios' : 'tarifa';
 
   // Cada sección queda montada desde su primera visita: al volver a la pestaña
   // el usuario no pierde lo que ya había tipeado, sin recargar la página.
   const [montadas, setMontadas] = useState<Record<Tab, boolean>>({
-    pagos: activeTab === 'pagos',
+    tarifa: activeTab === 'tarifa',
     horarios: activeTab === 'horarios',
   });
 
@@ -25,11 +25,11 @@ export function ConfiguracionPage() {
     setMontadas((prev) => {
       if (prev[tab]) return prev;
       return {
-        pagos: tab === 'pagos' ? true : prev.pagos,
+        tarifa: tab === 'tarifa' ? true : prev.tarifa,
         horarios: tab === 'horarios' ? true : prev.horarios,
       };
     });
-    setSearchParams(tab === 'pagos' ? {} : { tab });
+    setSearchParams(tab === 'tarifa' ? {} : { tab });
   };
 
   return (
@@ -37,7 +37,7 @@ export function ConfiguracionPage() {
       <div>
         <h1 className="text-xl sm:text-2xl font-bold text-slate-800">Configuración del Sistema</h1>
         <p className="text-sm text-slate-500 mt-1">
-          Parámetros generales de la plataforma: pagos y horarios de entrenamiento.
+          Parámetros generales de la plataforma: tarifa y horarios de entrenamiento.
         </p>
       </div>
 
@@ -66,12 +66,12 @@ export function ConfiguracionPage() {
       </div>
 
       <div
-        id="panel-pagos"
+        id="panel-tarifa"
         role="tabpanel"
-        aria-labelledby="tab-pagos"
-        className={activeTab === 'pagos' ? 'block' : 'hidden'}
+        aria-labelledby="tab-tarifa"
+        className={activeTab === 'tarifa' ? 'block' : 'hidden'}
       >
-        {montadas.pagos && <ConfigPagosSection />}
+        {montadas.tarifa && <ConfigTarifaSection />}
       </div>
 
       <div

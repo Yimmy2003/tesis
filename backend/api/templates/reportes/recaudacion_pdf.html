@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>Reporte de Recaudación</title>
+    <style>
+        @page {
+            size: A4 landscape;
+            margin: 1.5cm;
+        }
+        body {
+            font-family: 'DejaVu Sans', Arial, sans-serif;
+            font-size: 10px;
+            color: #333;
+            line-height: 1.4;
+        }
+        .header {
+            text-align: center;
+            margin-bottom: 20px;
+            border-bottom: 2px solid #2C3E50;
+            padding-bottom: 10px;
+        }
+        .header h1 {
+            margin: 0;
+            color: #2C3E50;
+            font-size: 18px;
+        }
+        .header p {
+            margin: 5px 0;
+            color: #666;
+            font-size: 11px;
+        }
+        .filtros {
+            background: #f8f9fa;
+            padding: 10px;
+            border-radius: 4px;
+            margin-bottom: 20px;
+            font-size: 9px;
+        }
+        .filtros strong {
+            color: #2C3E50;
+        }
+        .resumen {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 10px;
+            margin-bottom: 20px;
+        }
+        .resumen-card {
+            background: #2C3E50;
+            color: white;
+            padding: 15px;
+            border-radius: 4px;
+            text-align: center;
+        }
+        .resumen-card .valor {
+            font-size: 20px;
+            font-weight: bold;
+        }
+        .resumen-card .label {
+            font-size: 10px;
+            opacity: 0.9;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-bottom: 20px;
+            font-size: 9px;
+        }
+        th {
+            background: #2C3E50;
+            color: white;
+            padding: 8px;
+            text-align: left;
+            font-weight: 600;
+        }
+        td {
+            padding: 6px 8px;
+            border-bottom: 1px solid #eee;
+        }
+        tr:nth-child(even) td {
+            background: #f8f9fa;
+        }
+        .section-title {
+            font-size: 12px;
+            font-weight: bold;
+            color: #2C3E50;
+            margin: 15px 0 8px;
+            border-bottom: 1px solid #2C3E50;
+            padding-bottom: 4px;
+        }
+        .text-right { text-align: right; }
+        .text-center { text-align: center; }
+        .money { font-family: monospace; }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>📊 Reporte de Recaudación - AquaTrack</h1>
+        <p>Generado: {{ fecha_generacion }}</p>
+    </div>
+
+    <div class="filtros">
+        <strong>Filtros aplicados:</strong>
+        {% if filtros.fecha_desde %} Desde: {{ filtros.fecha_desde }} {% endif %}
+        {% if filtros.fecha_hasta %} Hasta: {{ filtros.fecha_hasta }} {% endif %}
+        {% if filtros.club_id %} Club: {{ filtros.club_id }} {% endif %}
+        {% if filtros.metodo_pago %} Método: {{ filtros.metodo_pago }} {% endif %}
+        {% if filtros.categoria %} Categoría: {{ filtros.categoria }} {% endif %}
+        {% if filtros.estado_pago %} Estado: {{ filtros.estado_pago }} {% endif %}
+    </div>
+
+    <div class="resumen">
+        <div class="resumen-card">
+            <div class="valor">${{ data.resumen.total_general }}</div>
+            <div class="label">Total Recaudado</div>
+        </div>
+        <div class="resumen-card">
+            <div class="valor">{{ data.resumen.cantidad_general }}</div>
+            <div class="label">Cantidad de Pagos</div>
+        </div>
+        <div class="resumen-card">
+            <div class="valor">${{ data.resumen.tarifa_mensual }}</div>
+            <div class="label">Tarifa Mensual</div>
+        </div>
+        <div class="resumen-card">
+            <div class="valor">{{ data.resumen.dia_limite_pagos }}</div>
+            <div class="label">Día Límite Pagos</div>
+        </div>
+    </div>
+
+    <div class="section-title">📅 Recaudación por Mes</div>
+    <table>
+        <thead>
+            <tr>
+                <th>Mes</th>
+                <th class="text-right money">Total</th>
+                <th class="text-center">Cantidad</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for item in data.por_mes %}
+            <tr>
+                <td>{{ item.mes }}</td>
+                <td class="text-right money">${{ item.total }}</td>
+                <td class="text-center">{{ item.cantidad }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+    <div class="section-title">💳 Recaudación por Método de Pago</div>
+    <table>
+        <thead>
+            <tr>
+                <th>Método</th>
+                <th class="text-right money">Total</th>
+                <th class="text-center">Cantidad</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for item in data.por_metodo %}
+            <tr>
+                <td>{{ item.metodo|capfirst }}</td>
+                <td class="text-right money">${{ item.total }}</td>
+                <td class="text-center">{{ item.cantidad }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+    <div class="section-title">🏢 Recaudación por Club</div>
+    <table>
+        <thead>
+            <tr>
+                <th>Club</th>
+                <th class="text-right money">Total</th>
+                <th class="text-center">Cantidad</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for item in data.por_club %}
+            <tr>
+                <td>{{ item.club_nombre }}</td>
+                <td class="text-right money">${{ item.total }}</td>
+                <td class="text-center">{{ item.cantidad }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+    <div class="section-title">👥 Recaudación por Categoría</div>
+    <table>
+        <thead>
+            <tr>
+                <th>Categoría</th>
+                <th class="text-right money">Total</th>
+                <th class="text-center">Cantidad</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for item in data.por_categoria %}
+            <tr>
+                <td>{{ item.categoria }}</td>
+                <td class="text-right money">${{ item.total }}</td>
+                <td class="text-center">{{ item.cantidad }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+    <div class="section-title">📋 Detalle de Pagos (primeros 1000)</div>
+    <table>
+        <thead>
+            <tr>
+                <th>ID</th>
+                <th>Deportista</th>
+                <th>Club</th>
+                <th class="text-right money">Monto</th>
+                <th>Fecha Pago</th>
+                <th>Mes</th>
+                <th>Método</th>
+                <th>Registrado por</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for item in data.detalle %}
+            <tr>
+                <td>{{ item.id }}</td>
+                <td>{{ item.Deportista__persona__nombre }} {{ item.Deportista__persona__apellido }}</td>
+                <td>{{ item.Deportista__club__nombre|default:"Sin club" }}</td>
+                <td class="text-right money">${{ item.monto }}</td>
+                <td>{{ item.fecha_pago|date:"d/m/Y H:i" }}</td>
+                <td>{{ item.mes_correspondiente|date:"m/Y" }}</td>
+                <td>{{ item.metodo_pago|capfirst }}</td>
+                <td>{{ item.usuario__first_name }} {{ item.usuario__last_name }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</body>
+</html>
