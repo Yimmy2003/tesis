@@ -242,7 +242,7 @@ export function EventoFormPage() {
               <option value="PUBLICADO">Publicado</option>
               <option value="EN_CURSO">En Curso</option>
               <option value="FINALIZADO">Finalizado</option>
-              <option value="CANCELADA">Cancelado</option>
+              <option value="CANCELADO">Cancelado</option>
             </select>
           </div>
         </div>
