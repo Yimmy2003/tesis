@@ -177,7 +177,7 @@ class DeportistaSerializer(serializers.ModelSerializer):
     periodos_adeudados = serializers.SerializerMethodField()
     periodos_adeudados_count = serializers.SerializerMethodField()
     monto_tarifa = serializers.SerializerMethodField()
-    modalidad_pago = serializers.CharField(read_only=True)
+    modalidad_pago = serializers.ChoiceField(choices=Deportista.ModalidadPago.choices, required=False)
     monto_personalizado = serializers.DecimalField(max_digits=10, decimal_places=2, required=False, allow_null=True)
     horarios_info = serializers.SerializerMethodField()
     horarios_ids = serializers.PrimaryKeyRelatedField(
@@ -327,6 +327,12 @@ class DeportistaSerializer(serializers.ModelSerializer):
         es_novato = validated_data.pop('es_novato', None)
         initial = getattr(self, 'initial_data', {})
 
+        if 'modalidad_pago' in initial:
+            request = self.context.get('request')
+            if not (request and getattr(request.user, 'rol', None) == 'admin'):
+                from rest_framework.exceptions import PermissionDenied
+                raise PermissionDenied('Solo un administrador puede cambiar la modalidad de pago.')
+
         # Campos de persona (el front los envía planos; no son campos del modelo Deportista)
         persona = instance.persona
         persona_changed = False
@@ -418,6 +424,11 @@ class DeportistaCreateSerializer(serializers.ModelSerializer):
         required=False,
         help_text='Solo admin. False = "Nadador (ya entrena)". Default: True.',
     )
+    modalidad_pago = serializers.ChoiceField(
+        choices=Deportista.ModalidadPago.choices,
+        required=False,
+        help_text='Solo admin. MENSUAL, SEMANAL o POR_SESION. Default: MENSUAL.',
+    )
     activo = OptionalBooleanField(required=False)
     club = serializers.PrimaryKeyRelatedField(queryset=Club.objects.all(), required=True)
     direccion = serializers.CharField(max_length=255, required=False, allow_blank=True, write_only=True, default='')
@@ -439,7 +450,7 @@ class DeportistaCreateSerializer(serializers.ModelSerializer):
             'direccion', 'tipo_sangre', 'email_contacto', 'telefono', 'foto',
             'observaciones_medicas', 'representantes', 'club', 'socio_id',
             'numero_documento', 'tipo_identificacion', 'persona_id_existente',
-            'fecha_inicio_entrenamiento', 'es_novato', 'horarios'
+            'fecha_inicio_entrenamiento', 'es_novato', 'modalidad_pago', 'horarios'
         ]
         extra_kwargs = {'foto': {'write_only': True, 'required': False}}
 
@@ -566,7 +577,7 @@ class DeportistaCreateSerializer(serializers.ModelSerializer):
         return value
 
     def validate(self, data):
-        campos_admin = ('fecha_inicio_entrenamiento', 'es_novato')
+        campos_admin = ('fecha_inicio_entrenamiento', 'es_novato', 'modalidad_pago')
         enviados = [
             c for c in campos_admin
             if self.initial_data.get(c) not in (None, '')
@@ -848,7 +859,7 @@ class PagoDeportistaSerializer(serializers.Serializer):
                 ).exists()
                 if duplicado:
                     raise serializers.ValidationError({'periodo_inicio': 'Ya existe un pago válido para esa semana'})
-            elif modalidad in ('POR_SESION', 'DIARIO'):
+            elif modalidad == 'POR_SESION':
                 asistencia_id = data.get('asistencia_id')
                 if not asistencia_id:
                     raise serializers.ValidationError({'asistencia_id': 'Debe seleccionar la sesión/asistencia a pagar'})
@@ -1012,7 +1023,7 @@ class PagoHistorialCreateSerializer(serializers.ModelSerializer):
                     raise serializers.ValidationError(errores)
                 if PagoHistorial.objects.filter(Deportista=deportista, tipo_cobertura='SEMANA', periodo_inicio=inicio, anulado=False).exists():
                     raise serializers.ValidationError({'periodo_inicio': 'Ya existe un pago válido para esa semana'})
-            elif modalidad in ('POR_SESION', 'DIARIO'):
+            elif modalidad == 'POR_SESION':
                 asistencia = data.get('asistencia')
                 asistencia_id = data.pop('asistencia_id', None)
                 if not asistencia and asistencia_id:

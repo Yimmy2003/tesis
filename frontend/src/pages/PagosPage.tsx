@@ -8,7 +8,7 @@ import { Icon } from '../components/ui/Icon';
 import { AuthImage } from '../components/AuthImage';
 import { Modal } from '../components/ui/Modal';
 import { CardSkeleton, TableSkeleton } from '../components/ui/Skeleton';
-import type { PagoNovatoResponse, Tarifa, PagoHistorial, CobranzaResponse } from '../types';
+import type { PagoNovatoResponse, Tarifa, PagoHistorial, CobranzaResponse, ModalidadPago } from '../types';
 
 interface PagoModalState {
   show: boolean;
@@ -18,7 +18,7 @@ interface PagoModalState {
   mesCorrespondiente: string;
   periodoInicio: string;
   asistenciaId: number | null;
-  modalidad: 'MENSUAL' | 'SEMANAL' | 'POR_SESION' | 'DIARIO';
+  modalidad: ModalidadPago;
   metodo: 'efectivo' | 'transferencia';
   notas: string;
   numeroComprobante: string;
@@ -310,7 +310,11 @@ export function PagosPage() {
               <tr key={d.id} className="border-t border-slate-100 hover:bg-slate-50">
                 <td className="p-3">
                   <div className="font-medium text-slate-800">{d.nombre} {d.apellido}</div>
-                  {d.es_novato && <span className="text-xs text-green-600">Novato</span>}
+                  {d.es_novato && (
+                    <span className="text-xs text-green-600">
+                      Novato · {d.modalidad_pago === 'SEMANAL' ? 'Semanal' : d.modalidad_pago === 'POR_SESION' ? 'Por sesión' : 'Mensual'}
+                    </span>
+                  )}
                 </td>
                 <td className="p-3">
                   {!d.es_novato ? (
@@ -326,7 +330,7 @@ export function PagosPage() {
                   ) : (
                     <span className="inline-flex items-center gap-1 px-2 py-1 bg-red-100 text-red-700 rounded text-sm font-medium">
                       <Icon name="warning" className="w-3.5 h-3.5" />
-                      Debe {(d.periodos_adeudados_count ?? d.meses_adeudados_count)} {d.modalidad_pago === 'SEMANAL' ? 'semana(s)' : d.modalidad_pago === 'POR_SESION' || d.modalidad_pago === 'DIARIO' ? 'sesión(es)' : `mes${(d.meses_adeudados_count ?? 0) !== 1 ? 'es' : ''}`}
+                      Debe {(d.periodos_adeudados_count ?? d.meses_adeudados_count)} {d.modalidad_pago === 'SEMANAL' ? 'semana(s)' : d.modalidad_pago === 'POR_SESION' ? 'sesión(es)' : `mes${(d.meses_adeudados_count ?? 0) !== 1 ? 'es' : ''}`}
                     </span>
                   )}
                 </td>
@@ -341,7 +345,7 @@ export function PagosPage() {
                       <span className="text-xs text-slate-500 ml-1">
                         {d.modalidad_pago === 'SEMANAL'
                           ? (d.periodos_adeudados || []).slice(0,2).map(p=>p.label).join(', ')
-                          : d.modalidad_pago === 'POR_SESION' || d.modalidad_pago === 'DIARIO'
+                          : d.modalidad_pago === 'POR_SESION'
                             ? `${(d.periodos_adeudados_count ?? 0)} sesión(es) sin pagar`
                             : `(${d.meses_adeudados.slice(0, 3).map(formatMes).join(', ')}${d.meses_adeudados.length > 3 ? '...' : ''})`}
                       </span>
@@ -361,14 +365,14 @@ export function PagosPage() {
                       <button
                         onClick={() => {
                           const modalidad = (d.modalidad_pago || 'MENSUAL') as PagoModalState['modalidad'];
-                          const monto = Number(d.monto_tarifa || (modalidad==='SEMANAL'?config?.monto_semanal: modalidad==='POR_SESION'||modalidad==='DIARIO'?config?.monto_sesion:config?.monto_mensual) || 0);
+                          const monto = Number(d.monto_tarifa || (modalidad==='SEMANAL'?config?.monto_semanal: modalidad==='POR_SESION'?config?.monto_sesion:config?.monto_mensual) || 0);
                           const firstPeriodo = (d.periodos_adeudados || [])[0];
                           setPagoModal({
                             show: true, id: d.id, nombre: `${d.nombre} ${d.apellido}`,
                             monto,
                             mesCorrespondiente: modalidad==='MENSUAL' ? (d.meses_adeudados[0] || '') : '',
                             periodoInicio: modalidad==='SEMANAL' ? (firstPeriodo?.inicio || '') : '',
-                            asistenciaId: (modalidad==='POR_SESION'||modalidad==='DIARIO') ? (firstPeriodo?.asistencia_id ?? null) : null,
+                            asistenciaId: (modalidad==='POR_SESION') ? (firstPeriodo?.asistencia_id ?? null) : null,
                             modalidad,
                             metodo: 'efectivo', notas: '', numeroComprobante: '', comprobanteImagen: null,
                           });
@@ -400,7 +404,11 @@ export function PagosPage() {
               <div className="flex items-start justify-between">
                 <div>
                   <div className="font-medium text-slate-800">{d.nombre} {d.apellido}</div>
-                  {d.es_novato && <span className="text-xs text-green-600">Novato</span>}
+                  {d.es_novato && (
+                    <span className="text-xs text-green-600">
+                      Novato · {d.modalidad_pago === 'SEMANAL' ? 'Semanal' : d.modalidad_pago === 'POR_SESION' ? 'Por sesión' : 'Mensual'}
+                    </span>
+                  )}
                 </div>
                 {!d.es_novato ? (
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-slate-100 text-slate-600 rounded text-xs font-medium">
@@ -431,14 +439,14 @@ export function PagosPage() {
                   <button
                     onClick={() => {
                       const modalidad = (d.modalidad_pago || 'MENSUAL') as PagoModalState['modalidad'];
-                      const monto = Number(d.monto_tarifa || (modalidad==='SEMANAL'?config?.monto_semanal: modalidad==='POR_SESION'||modalidad==='DIARIO'?config?.monto_sesion:config?.monto_mensual) || 0);
+                      const monto = Number(d.monto_tarifa || (modalidad==='SEMANAL'?config?.monto_semanal: modalidad==='POR_SESION'?config?.monto_sesion:config?.monto_mensual) || 0);
                       const firstPeriodo = (d.periodos_adeudados || [])[0];
                       setPagoModal({
                         show: true, id: d.id, nombre: `${d.nombre} ${d.apellido}`,
                         monto,
                         mesCorrespondiente: modalidad==='MENSUAL' ? (d.meses_adeudados[0] || '') : '',
                         periodoInicio: modalidad==='SEMANAL' ? (firstPeriodo?.inicio || '') : '',
-                        asistenciaId: (modalidad==='POR_SESION'||modalidad==='DIARIO') ? (firstPeriodo?.asistencia_id ?? null) : null,
+                        asistenciaId: (modalidad==='POR_SESION') ? (firstPeriodo?.asistencia_id ?? null) : null,
                         modalidad,
                         metodo: 'efectivo', notas: '', numeroComprobante: '', comprobanteImagen: null,
                       });
@@ -602,7 +610,7 @@ export function PagosPage() {
             />
             {(() => {
               const esperado = pagoModal.modalidad === 'SEMANAL' ? Number(config?.monto_semanal || config?.monto_mensual || 0)
-                : (pagoModal.modalidad === 'POR_SESION' || pagoModal.modalidad === 'DIARIO') ? Number(config?.monto_sesion || config?.monto_mensual || 0)
+                : (pagoModal.modalidad === 'POR_SESION') ? Number(config?.monto_sesion || config?.monto_mensual || 0)
                 : Number(config?.monto_mensual || 0);
               return esperado > 0 && pagoModal.monto > 0 && Math.abs(pagoModal.monto - esperado) > 0.004 ? (
                 <p className="text-xs text-amber-600 mt-1">La tarifa vigente es de $ {esperado.toFixed(2)}. El monto debe coincidir.</p>
@@ -652,7 +660,7 @@ export function PagosPage() {
             </div>
           )}
 
-          {(pagoModal.modalidad === 'POR_SESION' || pagoModal.modalidad === 'DIARIO') && (
+          {(pagoModal.modalidad === 'POR_SESION') && (
             <div>
               <label className="block text-sm font-medium text-slate-700 mb-1">Sesión/asistencia a pagar</label>
               <select
@@ -787,7 +795,7 @@ export function PagosPage() {
             disabled={(() => {
               if (registrarPagoMutation.isPending || pagoModal.monto <= 0) return true;
               const esperado = pagoModal.modalidad === 'SEMANAL' ? Number(config?.monto_semanal || config?.monto_mensual || 0)
-                : (pagoModal.modalidad === 'POR_SESION' || pagoModal.modalidad === 'DIARIO') ? Number(config?.monto_sesion || config?.monto_mensual || 0)
+                : (pagoModal.modalidad === 'POR_SESION') ? Number(config?.monto_sesion || config?.monto_mensual || 0)
                 : Number(config?.monto_mensual || 0);
               if (esperado > 0 && Math.abs(pagoModal.monto - esperado) > 0.004) return true;
               if (pagoModal.modalidad === 'MENSUAL') return !pagoModal.mesCorrespondiente;

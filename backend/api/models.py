@@ -118,7 +118,6 @@ class Deportista(models.Model):
         MENSUAL = 'MENSUAL', 'Mensual'
         SEMANAL = 'SEMANAL', 'Semanal'
         POR_SESION = 'POR_SESION', 'Por sesión'
-        DIARIO = 'DIARIO', 'Diario'
 
     persona = models.OneToOneField(Persona, on_delete=models.PROTECT, related_name='deportista')
     fecha_inicio_entrenamiento = models.DateTimeField(default=timezone.now)
@@ -182,7 +181,7 @@ class Deportista(models.Model):
         modalidad = getattr(self, 'modalidad_pago', None) or 'MENSUAL'
         if modalidad == 'SEMANAL':
             return config.monto_semanal or config.monto_mensual
-        if modalidad in ('POR_SESION', 'DIARIO'):
+        if modalidad == 'POR_SESION':
             return config.monto_sesion or config.monto_mensual
         return config.monto_mensual
 
@@ -235,7 +234,7 @@ class Deportista(models.Model):
         Devuelve items dict: {tipo, inicio, fin, label, asistencia_id?}.
         Mensual: deriva de meses_adeudados() para compatibilidad.
         Semanal: semanas ISO desde fecha ref hasta la semana actual.
-        Por sesión/Diario: asistencias presentes sin pago vinculado.
+        Por sesión: asistencias presentes sin pago vinculado.
         """
         if not self.es_novato:
             return []
@@ -267,7 +266,7 @@ class Deportista(models.Model):
                 cur = cur + timedelta(days=7)
                 guard += 1
             return res
-        # POR_SESION / DIARIO: cobrar asistencias marcadas presente no cubiertas
+        # POR_SESION: cobrar asistencias marcadas presente no cubiertas
         asistencias_pagadas = set(
             self.pagos.filter(anulado=False, asistencia__isnull=False).values_list('asistencia_id', flat=True)
         )

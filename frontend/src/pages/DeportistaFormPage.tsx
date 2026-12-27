@@ -6,7 +6,7 @@ import { useToast } from '../hooks/useToast';
 import { useAuth } from '../hooks/useAuth';
 import { SearchableSelect } from '../components/ui/SearchableSelect';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
-import type { Representante } from '../types';
+import type { ModalidadPago, Representante } from '../types';
 
 const tiposSangre = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'] as const;
 
@@ -69,6 +69,7 @@ export function DeportistaFormPage() {
     socio_id: initialSocioId || '' as string,
     fecha_inicio_entrenamiento: localToday(),
     es_novato: true,
+    modalidad_pago: 'MENSUAL' as ModalidadPago,
   });
   const [representantes, setRepresentantes] = useState<Representante[]>([
     initialRepresentante(),
@@ -375,6 +376,7 @@ export function DeportistaFormPage() {
         ? {
             fecha_inicio_entrenamiento: d.fecha_inicio_entrenamiento,
             es_novato: d.es_novato,
+            modalidad_pago: d.modalidad_pago,
           }
         : {}),
       club: d.club ? Number(d.club) : null,
@@ -716,10 +718,33 @@ export function DeportistaFormPage() {
               </div>
 
               {formData.es_novato ? (
-                <p className="text-xs text-slate-500">
-                  El período de prueba y la deuda mensual contarán desde la fecha de
-                  registro (hoy), no retroactivo.
-                </p>
+                <div className="space-y-3">
+                  {isAdmin && (
+                    <div>
+                      <label className="block text-sm font-medium text-slate-700 mb-1">
+                        Modalidad de pago
+                      </label>
+                      <select
+                        value={formData.modalidad_pago}
+                        onChange={(e) =>
+                          setFormData({
+                            ...formData,
+                            modalidad_pago: e.target.value as ModalidadPago,
+                          })
+                        }
+                        className={inputClass()}
+                      >
+                        <option value="MENSUAL">Mensual</option>
+                        <option value="SEMANAL">Semanal</option>
+                        <option value="POR_SESION">Por sesión</option>
+                      </select>
+                    </div>
+                  )}
+                  <p className="text-xs text-slate-500">
+                    El período de prueba y la deuda contarán desde la fecha de
+                    registro (hoy), no retroactivo.
+                  </p>
+                </div>
               ) : (
                 <div className="bg-blue-50 border border-blue-200 rounded-lg p-3">
                   <p className="text-xs text-blue-700">

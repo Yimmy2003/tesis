@@ -1,5 +1,5 @@
 import axios from 'axios';
-import type { LoginResponse, Usuario, Deportista, Representante, Tiempo, Tarifa, PagoNovato, PagoHistorial, CobranzaResponse, Club, Asistencia, AsistenciaEstadisticas, AsistenciaHistorialDia, AsistenciaResumenSemanal, AsistenciaResumenPorFechas, PersonaSemana, Horario, Socio , CartaJustificacion, Evento, ParticipacionEvento, ParticipacionCompetencia, GananciaDeportista, GananciaDeportistaCreate, GananciasPorDeportista, ReporteRecaudacion, ReporteInscripciones, ReporteAsistencia, FiltrosReporte } from '../types';
+import type { LoginResponse, Usuario, Deportista, Representante, Tiempo, Tarifa, PagoNovato, PagoHistorial, CobranzaResponse, Club, Asistencia, AsistenciaEstadisticas, AsistenciaHistorialDia, AsistenciaResumenSemanal, AsistenciaResumenPorFechas, PersonaSemana, Horario, Socio , CartaJustificacion, Evento, ParticipacionEvento, ParticipacionCompetencia, GananciaDeportista, GananciaDeportistaCreate, GananciasPorDeportista, ReporteRecaudacion, ReporteInscripciones, ReporteAsistencia, FiltrosReporte, ModalidadPago } from '../types';
 
 const api = axios.create({
   baseURL: '/api',
@@ -89,6 +89,7 @@ export const deportivoService = {
     socio_id?: number | null;
     fecha_inicio_entrenamiento?: string;
     es_novato?: boolean;
+    modalidad_pago?: ModalidadPago;
     horarios?: number[];
     persona_id_existente?: number | null;
     tipo_identificacion?: 'CEDULA' | 'PASAPORTE';
@@ -110,6 +111,7 @@ export const deportivoService = {
       formData.append('fecha_inicio_entrenamiento', data.fecha_inicio_entrenamiento);
     if (data.es_novato !== undefined)
       formData.append('es_novato', String(data.es_novato));
+    if (data.modalidad_pago) formData.append('modalidad_pago', data.modalidad_pago);
     if (data.representantes) {
       formData.append('representantes', JSON.stringify(data.representantes));
     }
@@ -134,6 +136,7 @@ export const deportivoService = {
     if (data.club !== undefined) formData.append('club', data.club === null ? '' : String(data.club));
     if (data.activo !== undefined) formData.append('activo', String(data.activo));
     if (data.es_novato !== undefined) formData.append('es_novato', String(data.es_novato));
+    if (data.modalidad_pago !== undefined) formData.append('modalidad_pago', data.modalidad_pago);
     if (data.socio_id !== undefined) formData.append('socio_id', data.socio_id === null ? '' : String(data.socio_id));
     if (data.representantes) {
       formData.append('representantes', JSON.stringify(data.representantes));

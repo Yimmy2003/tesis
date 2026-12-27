@@ -6,7 +6,8 @@ import { useToast } from '../hooks/useToast';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { AuthImage } from '../components/AuthImage';
 import { SearchableSelect } from '../components/ui/SearchableSelect';
-import type { Representante } from '../types';
+import { useAuth } from '../hooks/useAuth';
+import type { ModalidadPago, Representante } from '../types';
 
 const tiposSangre = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'] as const;
 
@@ -38,6 +39,8 @@ export function DeportistaEditPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { addToast } = useToast();
+  const { user } = useAuth();
+  const isAdmin = user?.rol === 'admin';
 
   const [formData, setFormData] = useState({
     nombre: '',
@@ -51,6 +54,7 @@ export function DeportistaEditPage() {
     observaciones_medicas: '',
     club: '' as string,
     socio_id: '' as string,
+    modalidad_pago: 'MENSUAL' as ModalidadPago,
   });
   const [representantes, setRepresentantes] = useState<Representante[]>([]);
   const [fotoFile, setFotoFile] = useState<File | null>(null);
@@ -126,6 +130,7 @@ export function DeportistaEditPage() {
         observaciones_medicas: deportista.observaciones_medicas || '',
         club: deportista.club ? String(deportista.club) : '',
         socio_id: deportista.socio_asociado ? String(deportista.socio_asociado.id) : '',
+        modalidad_pago: deportista.modalidad_pago || 'MENSUAL',
       });
       if (deportista.representantes) {
         setRepresentantes(deportista.representantes.map((r) => ({
@@ -246,6 +251,7 @@ export function DeportistaEditPage() {
       representantes: reps,
       foto: fotoFile,
       horarios: horariosSeleccionados,
+      ...(isAdmin && deportista?.es_novato ? { modalidad_pago: formData.modalidad_pago } : {}),
     });
     setShowConfirm(false);
   };
@@ -502,6 +508,23 @@ export function DeportistaEditPage() {
               placeholder="Enfermedades, alergias, tratamientos médicos, condiciones especiales..."
             />
           </div>
+
+          {isAdmin && deportista.es_novato && (
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">
+                Modalidad de pago
+              </label>
+              <select
+                value={formData.modalidad_pago}
+                onChange={(e) => setFormData({ ...formData, modalidad_pago: e.target.value as ModalidadPago })}
+                className={inputClass()}
+              >
+                <option value="MENSUAL">Mensual</option>
+                <option value="SEMANAL">Semanal</option>
+                <option value="POR_SESION">Por sesión</option>
+              </select>
+            </div>
+          )}
 
           {categoria && (
             <div className="bg-blue-50 border border-blue-200 rounded-lg p-3">

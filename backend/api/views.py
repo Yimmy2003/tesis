@@ -624,7 +624,7 @@ class DeportistaViewSet(viewsets.ModelViewSet):
             elif modalidad == 'SEMANAL' and periodo_inicio:
                 if PagoHistorial.objects.filter(Deportista_id=pk, tipo_cobertura='SEMANA', periodo_inicio=periodo_inicio, anulado=False).exists():
                     raise ValidationError({'periodo_inicio': 'Ya existe un pago válido para esa semana'})
-            elif modalidad in ('POR_SESION', 'DIARIO') and asistencia_id:
+            elif modalidad == 'POR_SESION' and asistencia_id:
                 if PagoHistorial.objects.filter(Deportista_id=pk, asistencia_id=asistencia_id, anulado=False).exists():
                     raise ValidationError({'asistencia_id': 'Esa sesión ya fue pagada'})
             PagoHistorial.objects.create(
@@ -788,7 +788,7 @@ class PagoHistorialViewSet(viewsets.ModelViewSet):
             elif modalidad == 'SEMANAL' and periodo_inicio:
                 if PagoHistorial.objects.filter(Deportista_id=dep.pk, tipo_cobertura='SEMANA', periodo_inicio=periodo_inicio, anulado=False).exists():
                     raise ValidationError({'periodo_inicio': 'Ya existe un pago válido para esa semana'})
-            elif modalidad in ('POR_SESION', 'DIARIO') and asistencia_id:
+            elif modalidad == 'POR_SESION' and asistencia_id:
                 if PagoHistorial.objects.filter(Deportista_id=dep.pk, asistencia_id=asistencia_id, anulado=False).exists():
                     raise ValidationError({'asistencia_id': 'Esa sesión ya fue pagada'})
             pago = serializer.save(usuario=self.request.user)
@@ -909,7 +909,7 @@ class PagoHistorialViewSet(viewsets.ModelViewSet):
     @action(detail=False, methods=['get'])
     def cobranza(self, request):
         """Quién me debe: novatos con deuda real según su modalidad de cobro.
-        Soporta MENSUAL, SEMANAL y POR_SESION/DIARIO (deuda por asistencias presentes sin pago).
+        Soporta MENSUAL, SEMANAL y POR_SESION (deuda por asistencias presentes sin pago).
         """
         if request.user.rol != 'admin':
             raise PermissionDenied('Solo administradores pueden ver la cobranza')
@@ -946,8 +946,8 @@ class PagoHistorialViewSet(viewsets.ModelViewSet):
             .order_by('persona__apellido', 'persona__nombre')
         )
 
-        # Prefetch asistencias solo para los que cobran por sesión/diario (evita query extra en el caso común mensual)
-        sesion_ids = [n.id for n in novatos if (getattr(n, 'modalidad_pago', None) or 'MENSUAL') in ('POR_SESION', 'DIARIO')]
+        # Prefetch asistencias solo para los que cobran por sesión (evita query extra en el caso común mensual)
+        sesion_ids = [n.id for n in novatos if (getattr(n, 'modalidad_pago', None) or 'MENSUAL') == 'POR_SESION']
         asistencias_map = {}
         if sesion_ids:
             for a in Asistencia.objects.filter(deportista_id__in=sesion_ids, presente=True).order_by('fecha'):
@@ -964,7 +964,7 @@ class PagoHistorialViewSet(viewsets.ModelViewSet):
                 tarifa = Decimal('0.00')
             elif modalidad == 'SEMANAL':
                 tarifa = config.monto_semanal or config.monto_mensual
-            elif modalidad in ('POR_SESION', 'DIARIO'):
+            elif modalidad == 'POR_SESION':
                 tarifa = config.monto_sesion or config.monto_mensual
             else:
                 tarifa = config.monto_mensual

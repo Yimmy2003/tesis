@@ -47,7 +47,7 @@ export interface Club {
   deportistas_count?: number;
 }
 
-export type ModalidadPago = 'MENSUAL' | 'SEMANAL' | 'POR_SESION' | 'DIARIO';
+export type ModalidadPago = 'MENSUAL' | 'SEMANAL' | 'POR_SESION';
 
 export interface PeriodoAdeudado {
   tipo: 'MES' | 'SEMANA' | 'SESION';

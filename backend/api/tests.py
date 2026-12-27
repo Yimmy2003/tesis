@@ -2717,3 +2717,59 @@ class SeedDatosPruebaGuardTest(TestCase):
         self.assertTrue(Deportista.objects.exists())
         self.assertTrue(Tarifa.objects.exists())
 
+
+class TresModalidadesPagoTest(APITestCase):
+    def setUp(self):
+        self.admin = Usuario.objects.create_user(
+            username='modal-admin@test.com', email='modal-admin@test.com',
+            password='admin123', rol='admin',
+        )
+        self.profesor = Usuario.objects.create_user(
+            username='modal-prof@test.com', email='modal-prof@test.com',
+            password='prof123', rol='profesor',
+        )
+        self.club = Club.objects.create(nombre='Club Modalidad', direccion='Dir', activo=True)
+        self.base = {
+            'nombre': 'Ana', 'apellido': 'Mora', 'fecha_nacimiento': '2015-04-10',
+            'club': self.club.id,
+        }
+
+    def test_choices_son_exactamente_tres(self):
+        self.assertEqual(
+            [c[0] for c in Deportista.ModalidadPago.choices],
+            ['MENSUAL', 'SEMANAL', 'POR_SESION'],
+        )
+
+    def test_admin_crea_con_cada_modalidad(self):
+        self.client.force_authenticate(user=self.admin)
+        for modalidad in ('MENSUAL', 'SEMANAL', 'POR_SESION'):
+            data = {**self.base, 'modalidad_pago': modalidad}
+            response = self.client.post('/api/deportistas/', data)
+            self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
+            self.assertEqual(response.data['modalidad_pago'], modalidad)
+
+    def test_rechaza_modalidad_inexistente(self):
+        self.client.force_authenticate(user=self.admin)
+        response = self.client.post('/api/deportistas/', {**self.base, 'modalidad_pago': 'DIARIO'})
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('modalidad_pago', response.data)
+
+    def test_profesor_no_puede_definir_modalidad_al_crear(self):
+        self.client.force_authenticate(user=self.profesor)
+        response = self.client.post('/api/deportistas/', {**self.base, 'modalidad_pago': 'SEMANAL'})
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_admin_actualiza_modalidad_y_profesor_no(self):
+        self.client.force_authenticate(user=self.admin)
+        created = self.client.post('/api/deportistas/', self.base)
+        dep_id = created.data['id']
+
+        self.client.force_authenticate(user=self.profesor)
+        response = self.client.patch(f'/api/deportistas/{dep_id}/', {'modalidad_pago': 'SEMANAL'})
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+        self.client.force_authenticate(user=self.admin)
+        response = self.client.patch(f'/api/deportistas/{dep_id}/', {'modalidad_pago': 'POR_SESION'})
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        self.assertEqual(response.data['modalidad_pago'], 'POR_SESION')
+
